@@ -153,3 +153,24 @@ def test_heatmap_title_names_an_inversion_only_when_the_data_has_one():
     # identical-by-construction cells never count as an inversion
     dup = {(True, True, True, True): 1.0, (False, True, True, True): 9.0}
     assert _inversion_note(dup) == ""
+
+
+def test_inversion_needs_a_real_margin_not_noise():
+    from bench.plots import _inversion_note
+    # all-on is 1.03x slower than its subset: within noise, so no claim
+    near = {(True, True, True, True): 1.03, (True, True, False, False): 1.0}
+    assert _inversion_note(near) == ""
+    # at 1.2x it is a real inversion
+    far = {(True, True, True, True): 1.2, (True, True, False, False): 1.0}
+    assert "slower than" in _inversion_note(far)
+
+
+def test_plots_gives_a_message_not_a_traceback_for_a_pre_fix_csv(tmp_path):
+    raw = tmp_path / "old.csv"
+    raw.write_text("solver,size,instance,seed_used,difficulty,forward_check,propagate,"
+                   "white_first,fewest_first,duplicate_of,solved,timed_out,skipped,"
+                   "runtime_ms,nodes\nbacktracking,4,0,1,easy,True,True,True,True,,"
+                   "True,False,False,0.1,0\n")
+    r = _plots_cli(raw, tmp_path)
+    assert r.returncode != 0
+    assert "predates" in r.stderr and "Traceback" not in r.stderr

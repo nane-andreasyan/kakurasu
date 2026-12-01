@@ -42,7 +42,13 @@ STYLE = ["#222222", "#d95f02", "#7570b3", "#1b9e77", "#e7298a"]
 def read(raw) -> list[dict]:
     rows = []
     with open(raw, newline="") as f:
-        for r in csv.DictReader(f):
+        reader = csv.DictReader(f)
+        missing = {"run_id", "timeout_s"} - set(reader.fieldnames or [])
+        if missing:
+            sys.exit(f"{raw}: this CSV predates the {'/'.join(sorted(missing))} "
+                     "column(s) and cannot be plotted safely; regenerate it with "
+                     "bench/bench.py.")
+        for r in reader:
             if r["skipped"] == "True":
                 continue
             r["size"] = int(r["size"])
