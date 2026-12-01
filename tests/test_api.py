@@ -66,23 +66,37 @@ def test_reveal_unsolvable_is_null():
     assert r.status_code == 200 and r.json()["solution"] is None
 
 
-def test_reported_runtime_comes_from_the_untraced_pass():
-    # 9x9 hard: ~17k trace events, so event-building dominates and
-    # runtime_ms <= traced_runtime_ms holds with a wide margin (~24 vs ~38 ms).
-    clues = post("/api/puzzle/new", n=9, difficulty="hard").json()["clues"]
-    r = post("/api/solve/backtracking", clues=clues, options={}, trace=True).json()
-    m = r["metrics"]
-    assert r["trace"]["events"] and r["solution"]
-    assert 0 < m["runtime_ms"] <= m["traced_runtime_ms"]
+@pytest.mark.parametrize("module_name,path,extra", [
+    ("backtracking", "/api/solve/backtracking", {"options": {}}),
+    ("sat_solver", "/api/solve/sat", {}),
+])
+def test_reported_runtime_comes_from_the_untraced_pass(monkeypatch, module_name, path, extra):
+    # Deterministic: wrap the solver, stamp a sentinel runtime on each pass
+    # keyed by whether its recorder was enabled, and check which one is reported.
+    import app as app_module
+    module = getattr(app_module, module_name)
+    real = module.solve
+    calls = []
 
+    def spy(board, *args, **kwargs):
+        recorder = next(a for a in list(args) + list(kwargs.values())
+                        if hasattr(a, "enabled"))
+        res = real(board, *args, **kwargs)
+        res.metrics["runtime_ms"] = 222.0 if recorder.enabled else 111.0
+        calls.append(recorder.enabled)
+        return res
 
-def test_sat_reports_both_runtimes():
-    # SAT emits ~100 events regardless of effort, so tracing is nearly free and
-    # an ordering assertion would be noise; assert only that both are reported.
-    clues = post("/api/puzzle/new", n=8, difficulty="medium").json()["clues"]
-    r = post("/api/solve/sat", clues=clues, trace=True).json()
-    assert r["trace"]["events"] and r["solution"]
-    assert r["metrics"]["runtime_ms"] > 0 and r["metrics"]["traced_runtime_ms"] > 0
+    monkeypatch.setattr(module, "solve", spy)
+    puzzle = corpus.load(8)[0]
+    body = {"rows": list(puzzle.rows), "cols": list(puzzle.cols)}
+    r = post(path, clues=body, trace=True, **extra).json()
+    assert calls == [False, True]            # untraced first, then traced
+    assert r["metrics"]["runtime_ms"] == 111.0
+    assert r["metrics"]["traced_runtime_ms"] == 222.0
+    assert r["trace"]["events"]
+    calls.clear()
+    r = post(path, clues=body, trace=False, **extra).json()
+    assert calls == [False] and r["metrics"]["traced_runtime_ms"] is None
 
 
 def test_untraced_request_has_no_events_and_no_traced_runtime():
@@ -117,7 +131,8 @@ def test_validate_reports_per_line_results():
 
 
 def test_timeout_is_reported_rather_than_hanging():
-    clues = post("/api/puzzle/new", n=12).json()["clues"]
+    hard = next(p for p in corpus.load(12) if p.difficulty == "hard")
+    clues = {"rows": list(hard.rows), "cols": list(hard.cols)}
     opts = {"forward_check": False, "propagate": False, "white_first": False, "fewest_first": False}
     r = post("/api/solve/backtracking", clues=clues, options=opts, trace=False,
              timeout_s=0.2).json()
