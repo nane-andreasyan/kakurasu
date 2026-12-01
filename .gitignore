@@ -2,3 +2,7 @@
 .superpowers/
 __pycache__/
 *.pyc
+
+# benchmark outputs: keep the directory, ignore its contents
+results/*
+!results/.gitkeep

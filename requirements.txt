@@ -1,0 +1,7 @@
+python-sat==1.9.dev25
+fastapi
+uvicorn[standard]
+pydantic
+matplotlib
+pytest
+httpx
