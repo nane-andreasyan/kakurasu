@@ -17,7 +17,7 @@
        then call registerMode('NAME', {...}) in app.js. -->
   <nav class="tabs" role="tablist" aria-label="Modes">
     <button class="tab" role="tab" id="tab-play" data-tab="play" aria-controls="panel-play" aria-selected="true">Play Mode</button>
-    <button class="tab" role="tab" id="tab-solver" data-tab="solver" aria-controls="panel-solver" aria-selected="false" disabled title="Coming soon">Solver Mode</button>
+    <button class="tab" role="tab" id="tab-solver" data-tab="solver" aria-controls="panel-solver" aria-selected="false">Solver Mode</button>
     <!-- Rules tab goes here -->
   </nav>
 
@@ -52,7 +52,115 @@
       <p class="hint">Tip: click a cell or press Space/Enter to shade it; arrow keys move between cells.</p>
     </section>
 
-    <section class="panel" id="panel-solver" role="tabpanel" aria-labelledby="tab-solver" hidden></section>
+    <section class="panel" id="panel-solver" role="tabpanel" aria-labelledby="tab-solver" hidden>
+      <p class="howto">
+        The same puzzle, solved two ways at once. Press <strong>Play</strong> and watch each
+        approach work. One clock drives both panels, but each keeps <strong>its own step
+        counter</strong>: the two traces differ by orders of magnitude, and that gap is the
+        clearest picture of how differently the approaches work, so it is shown rather than
+        smoothed away.
+      </p>
+
+      <div class="controls">
+        <label class="field">Puzzle size
+          <select id="solver-size"></select>
+        </label>
+        <label class="field">Difficulty
+          <select id="solver-difficulty"></select>
+        </label>
+        <button type="button" id="solver-new" class="btn">New puzzle</button>
+        <button type="button" id="solver-run" class="btn primary">Run both solvers</button>
+      </div>
+
+      <fieldset class="toggles">
+        <legend>Backtracking heuristics</legend>
+        <label><input type="checkbox" id="solver-opt-forward_check" checked> Forward-check</label>
+        <label><input type="checkbox" id="solver-opt-propagate" checked> Propagate</label>
+        <label><input type="checkbox" id="solver-opt-white_first" checked> White first</label>
+        <label><input type="checkbox" id="solver-opt-fewest_first" checked> Fewest first</label>
+        <p class="hint" id="solver-toggle-note"></p>
+      </fieldset>
+
+      <p id="solver-info" class="info" aria-live="polite"></p>
+      <p id="solver-msg" class="msg" role="status" aria-live="polite"></p>
+
+      <div class="transport" role="group" aria-label="Playback transport">
+        <button type="button" id="solver-play" class="btn primary">&#9654; Play</button>
+        <button type="button" id="solver-step" class="btn">&#9197; Step</button>
+        <button type="button" id="solver-restart" class="btn">&#8634; Restart</button>
+        <label class="field">Speed
+          <select id="solver-speed">
+            <option value="0.25">0.25&times;</option>
+            <option value="0.5">0.5&times;</option>
+            <option value="1" selected>1&times;</option>
+            <option value="2">2&times;</option>
+            <option value="4">4&times;</option>
+            <option value="8">8&times;</option>
+          </select>
+        </label>
+        <span id="solver-tick" class="tick"></span>
+      </div>
+
+      <div class="dual">
+        <section class="solver-panel" aria-labelledby="solver-bt-h">
+          <h2 id="solver-bt-h">Backtracking</h2>
+          <p class="caption">
+            Each step is a real decision the search made: which cell it picked, what it tried,
+            which line patterns that killed, and every undo.
+          </p>
+          <div class="transport-row">
+            <span id="solver-bt-status" class="step-count"></span>
+            <input type="range" id="solver-bt-scrub" min="0" max="0" value="0" step="1"
+                   aria-label="Backtracking step">
+          </div>
+          <p id="solver-bt-banner" class="banner"></p>
+          <div id="solver-bt-grid" class="grid-wrap solver-grid"></div>
+          <p id="solver-bt-explain" class="explain" role="status" aria-live="polite"></p>
+          <p id="solver-bt-summary" class="summary"></p>
+        </section>
+
+        <section class="solver-panel" aria-labelledby="solver-sat-h">
+          <h2 id="solver-sat-h">SAT</h2>
+          <!-- Spec 7.3 / anti-goal A1: this caption is a requirement, not decoration.
+               It must not be shortened, softened or moved out of sight. -->
+          <p class="caption caption-warn">
+            This shows how the puzzle becomes a Boolean formula and which cells the formula
+            forces. It is not the CDCL solver's internal search path — that is not observable
+            from outside the solver.
+          </p>
+          <div class="transport-row">
+            <span id="solver-sat-status" class="step-count"></span>
+            <input type="range" id="solver-sat-scrub" min="0" max="0" value="0" step="1"
+                   aria-label="SAT step">
+          </div>
+          <p id="solver-sat-banner" class="banner"></p>
+          <div id="solver-sat-grid" class="grid-wrap solver-grid"></div>
+          <p id="solver-sat-explain" class="explain" role="status" aria-live="polite"></p>
+          <p id="solver-sat-summary" class="summary"></p>
+        </section>
+      </div>
+
+      <p class="legend">
+        Cell marks: <span class="key key-unset"></span> undecided (dashed),
+        <span class="key key-white"></span> decided white,
+        <span class="key key-on">3</span> shaded, printed with its weight,
+        <span class="key key-forced"></span> forced (&#9650; corner mark).
+        The current step is outlined and named in the sentence under each grid.
+      </p>
+
+      <table class="metrics" id="solver-metrics">
+        <caption>
+          Five metrics on the identical instance. <strong>Timings come from a separate
+          untraced run</strong>: building the step-by-step events happens inside the search
+          loop, so a traced run cannot give a clean measurement. The animation's cost never
+          appears here.
+        </caption>
+        <thead>
+          <tr><th scope="col">Metric</th><th scope="col">Backtracking</th><th scope="col">SAT</th></tr>
+        </thead>
+        <tbody id="solver-metrics-body"></tbody>
+      </table>
+    </section>
   </main>
 
   <script type="module" src="app.js"></script>
