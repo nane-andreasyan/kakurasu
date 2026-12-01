@@ -1,0 +1,190 @@
+"""Benchmark harness: backtracking ablation + SAT over the committed corpus.
+
+Usage (from the repo root, no environment setup needed):
+    python bench/bench.py [--sizes 4-12] [--instances 15] [--timeout 5]
+                          [--configs all|default|sat] [--repeats 1]
+                          [--out results/raw.csv]
+
+One CSV row per (solver, configuration, puzzle). Rows are appended and flushed
+as they complete, so an interrupted run keeps its work. Solvers run with
+tracing OFF (building event dicts inside the search loop would contaminate the
+timings). Instances are the first `--instances` puzzles of each corpus size,
+so a run is reproducible; `seed_used` identifies each one.
+
+Skip rule: a configuration that times out on every instance at size k is not
+run at k+1 and above; one `skipped=True` row per skipped (config, size) is
+recorded instead.
+
+Duplicate configurations: propagation implies the filtering forward_check
+provides, so (forward_check=False, propagate=True) behaves exactly like
+(True, True). All 16 are still run (so the claim is checkable from the data),
+and the four redundant ones carry `duplicate_of` naming their twin.
+"""
+
+import argparse
+import csv
+import itertools
+import statistics
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from kakurasu import backtracking, sat_solver  # noqa: E402
+from kakurasu.board import Board, validate  # noqa: E402
+from kakurasu.corpus import load  # noqa: E402
+from kakurasu.trace import TraceRecorder  # noqa: E402
+
+TOGGLES = ("forward_check", "propagate", "white_first", "fewest_first")
+FIELDS = [
+    "solver", "size", "instance", "seed_used", "difficulty",
+    *TOGGLES, "duplicate_of",
+    "solved", "timed_out", "skipped", "repeats", "runtime_ms",
+    "nodes", "backtracks", "cells_forced", "patterns_pruned",
+    "solved_by_propagation_alone",
+    "conflicts", "decisions", "propagations", "n_vars", "n_clauses",
+    "encode_ms", "solve_ms", "probe_ms", "backend",
+]
+
+
+def _flag(b: bool) -> str:
+    return "1" if b else "0"
+
+
+def _key(opts: dict) -> str:
+    return "/".join(str(opts[t]) for t in TOGGLES)
+
+
+def backtracking_configs(which: str) -> list[dict]:
+    if which == "sat":
+        return []
+    combos = [dict(zip(TOGGLES, v)) for v in itertools.product((True, False), repeat=4)]
+    if which == "default":
+        return [dict.fromkeys(TOGGLES, True)]
+    combos.reverse()  # all-on first, all-off last
+    return combos
+
+
+def duplicate_of(opts: dict) -> str:
+    if not opts["forward_check"] and opts["propagate"]:
+        return _key({**opts, "forward_check": True})
+    return ""
+
+
+def _run_once(solver: str, opts: dict | None, puzzle, timeout: float) -> dict:
+    board = Board(puzzle.n, puzzle.rows, puzzle.cols)
+    rec = TraceRecorder(enabled=False)
+    if solver == "backtracking":
+        res = backtracking.solve(board, backtracking.Options(**opts), rec, timeout_s=timeout)
+    else:
+        res = sat_solver.solve(board, rec, timeout_s=timeout)
+    return {"result": res, "m": res.metrics,
+            "solved": res.solution is not None and validate(board, res.solution).solved}
+
+
+def _row(solver, opts, puzzle, idx, timeout, repeats) -> dict:
+    runs = [_run_once(solver, opts, puzzle, timeout) for _ in range(repeats)]
+    first = runs[0]
+    m = first["m"]
+    row = {f: "" for f in FIELDS}
+    row.update(
+        solver=solver, size=puzzle.n, instance=idx, seed_used=puzzle.seed_used,
+        difficulty=puzzle.difficulty, skipped=False, repeats=repeats,
+        solved=first["solved"], timed_out=first["result"].timed_out,
+        runtime_ms=round(statistics.median(r["m"]["runtime_ms"] for r in runs), 4),
+    )
+    if opts:
+        row.update(opts, duplicate_of=duplicate_of(opts))
+    if solver == "backtracking":
+        row.update(nodes=m["nodes_explored"], backtracks=m["backtracks"],
+                   cells_forced=m["cells_forced_by_propagation"],
+                   patterns_pruned=m["patterns_pruned"],
+                   solved_by_propagation_alone=m["solved_by_propagation_alone"])
+    else:
+        row.update(conflicts=m["conflicts"], decisions=m["decisions"],
+                   propagations=m["propagations"], n_vars=m["n_vars"],
+                   n_clauses=m["n_clauses"], encode_ms=round(m["encode_ms"], 4),
+                   solve_ms=round(m["solve_ms"], 4), probe_ms=round(m["probe_ms"], 4),
+                   backend=m["backend"])
+    return row
+
+
+def run_bench(sizes, instances, out, timeout=5, configs="all", repeats=1,
+              progress=None) -> None:
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    plan = [("backtracking", o) for o in backtracking_configs(configs)]
+    if configs in ("all", "default", "sat"):
+        plan.append(("sat", None))
+    else:
+        raise ValueError(f"unknown configs {configs!r}")
+    corpus = {n: load(n)[:instances] for n in sizes}
+
+    # Warm up each configuration once, untimed and unrecorded: a first call is
+    # measurably slower and would put a bump at the left edge of the curve.
+    warm = next(iter(corpus.values()), [])
+    for solver, opts in plan:
+        if warm:
+            _run_once(solver, opts, warm[0], timeout)
+
+    new_file = not out.exists() or out.stat().st_size == 0
+    skip_from: dict[tuple, int] = {}
+    with out.open("a", newline="") as f:
+        w = csv.DictWriter(f, FIELDS)
+        if new_file:
+            w.writeheader()
+        for n in sizes:
+            for solver, opts in plan:
+                ck = (solver, _key(opts) if opts else "")
+                if ck in skip_from:
+                    row = {x: "" for x in FIELDS}
+                    row.update(solver=solver, size=n, skipped=True,
+                               solved="", timed_out="",
+                               **(dict(opts, duplicate_of=duplicate_of(opts)) if opts else {}))
+                    w.writerow(row)
+                    f.flush()
+                    continue
+                timed = []
+                for i, puzzle in enumerate(corpus[n]):
+                    row = _row(solver, opts, puzzle, i, timeout, repeats)
+                    w.writerow(row)
+                    f.flush()
+                    timed.append(row["timed_out"])
+                if timed and all(timed):
+                    skip_from[ck] = n
+                if progress:
+                    progress(n, solver, opts, timed)
+
+
+def parse_sizes(text: str) -> list[int]:
+    if "-" in text:
+        lo, hi = text.split("-")
+        return list(range(int(lo), int(hi) + 1))
+    return [int(x) for x in text.split(",")]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--sizes", default="4-12")
+    ap.add_argument("--instances", type=int, default=15)
+    ap.add_argument("--timeout", type=float, default=5)
+    ap.add_argument("--configs", default="all", choices=["all", "default", "sat"])
+    ap.add_argument("--repeats", type=int, default=1,
+                    help="solve each instance this many times; report median runtime")
+    ap.add_argument("--out", default="results/raw.csv")
+    a = ap.parse_args()
+    t0 = time.perf_counter()
+
+    def progress(n, solver, opts, timed):
+        label = solver if not opts else "".join(_flag(opts[t]) for t in TOGGLES)
+        print(f"n={n:<2} {solver:<12} {label:<5} timeouts {sum(timed)}/{len(timed)}",
+              flush=True)
+
+    run_bench(parse_sizes(a.sizes), a.instances, a.out, a.timeout, a.configs,
+              a.repeats, progress)
+    print(f"done in {time.perf_counter() - t0:.1f}s -> {a.out}")
+
+
+if __name__ == "__main__":
+    main()
