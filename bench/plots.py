@@ -50,7 +50,27 @@ def read(raw) -> list[dict]:
             r["timed_out"] = r["timed_out"] == "True"
             r["solved"] = r["solved"] == "True"
             rows.append(r)
+    check(rows, raw)
     return rows
+
+
+def check(rows, raw) -> None:
+    """Refuse data that would silently corrupt a median."""
+    stamps = {float(r["timeout_s"]) for r in rows}
+    if len(stamps) > 1:
+        sys.exit(f"{raw}: rows were produced under different timeouts "
+                 f"({', '.join(map(str, sorted(stamps)))} s); timed_out is meaningless "
+                 "across thresholds. Split the file by timeout_s.")
+    seen: dict[tuple, str] = {}
+    for r in rows:
+        key = (r["solver"], *(r[t] for t in TOGGLES), r["size"], r["instance"])
+        if key in seen:
+            sys.exit(f"{raw}: duplicate measurement for solver={r['solver']} "
+                     f"toggles={'/'.join(r[t] for t in TOGGLES)} size={r['size']} "
+                     f"instance={r['instance']} (runs {seen[key]} and {r['run_id']}). "
+                     "The same sweep was appended twice, which would double-count "
+                     "every median; delete the file or use a fresh --out.")
+        seen[key] = r["run_id"]
 
 
 def select(rows, solver, combo):
@@ -126,6 +146,32 @@ def solve_rate_plot(rows, path):
     plt.close(fig)
 
 
+def _inversion_note(cells) -> str:
+    """Name the worst pair where turning MORE toggles on costs more, if any.
+
+    Measured, not asserted: prints nothing when the data has no such pair.
+    Cells that duplicate another by construction are excluded.
+    """
+    def label(k):
+        names = [n for n, v in zip(("forward-check", "propagate", "white-first",
+                                    "fewest-first"), k) if v]
+        return "+".join(names) or "all off"
+
+    worst = None
+    for a, ma in cells.items():
+        for b, mb in cells.items():
+            if (not a[0] and a[1]) or (not b[0] and b[1]):
+                continue
+            if a != b and all(x >= y for x, y in zip(a, b)) and ma > mb * 1.05:
+                if worst is None or ma / mb > worst[0]:
+                    worst = (ma / mb, a, b, ma, mb)
+    if not worst:
+        return ""
+    _, a, b, ma, mb = worst
+    return (f"\nInversion in this data: {label(a)} ({ma:.3g} ms) is slower than "
+            f"its subset {label(b)} ({mb:.3g} ms).")
+
+
 def heatmap(rows, timeout_s, path, size=None):
     bt = [r for r in rows if r["solver"] == "backtracking"]
     sizes = sorted({r["size"] for r in bt})
@@ -134,6 +180,7 @@ def heatmap(rows, timeout_s, path, size=None):
     fc_pr = [(True, True), (True, False), (False, True), (False, False)]
     wf_ff = [(True, True), (True, False), (False, True), (False, False)]
     on = lambda b: "on" if b else "off"  # noqa: E731
+    cells = {}  # (fc, pr, wf, ff) -> median ms
     val = np.full((4, 4), np.nan)
     text = [[""] * 4 for _ in range(4)]
     dup = [[False] * 4 for _ in range(4)]
@@ -146,6 +193,7 @@ def heatmap(rows, timeout_s, path, size=None):
                 continue
             ms = statistics.median(timeout_s * 1000 if r["timed_out"] else r["runtime_ms"]
                                    for r in cell)
+            cells[(fc, pr, wf, ff)] = ms
             nodes = statistics.median(float(r["nodes"]) for r in cell)
             to = sum(r["timed_out"] for r in cell)
             val[i, j] = np.log10(max(ms, 1e-2))
@@ -168,7 +216,7 @@ def heatmap(rows, timeout_s, path, size=None):
     ax.set_yticks(range(4), [f"forward-check {on(a)}\npropagate {on(b)}" for a, b in fc_pr], fontsize=8)
     ax.set_title(f"Ablation at n={size}: median runtime, median nodes\n"
                  "12 distinct configurations; hatched cells repeat another cell by construction\n"
-                 "(propagate implies forward-check's filtering). More toggles is not always cheaper.",
+                 "(propagate implies forward-check's filtering)." + _inversion_note(cells),
                  fontsize=9)
     fig.colorbar(im, ax=ax, label="log10 median runtime (ms)")
     fig.tight_layout()
@@ -180,8 +228,6 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw", default="results/raw.csv")
     ap.add_argument("--outdir", default="results")
-    ap.add_argument("--timeout", type=float, default=5,
-                    help="the --timeout the sweep used (timed-out runs plot at this value)")
     ap.add_argument("--heatmap-size", type=int, default=None)
     a = ap.parse_args()
     out = Path(a.outdir)
@@ -189,9 +235,10 @@ def main() -> None:
     rows = read(a.raw)
     if not rows:
         sys.exit("no non-skipped rows in " + a.raw)
-    runtime_plot(rows, a.timeout, out / "runtime_vs_size.png")
+    timeout_s = float(rows[0]["timeout_s"])  # check() guarantees it is uniform
+    runtime_plot(rows, timeout_s, out / "runtime_vs_size.png")
     solve_rate_plot(rows, out / "solve_rate_vs_size.png")
-    heatmap(rows, a.timeout, out / "ablation_heatmap.png", a.heatmap_size)
+    heatmap(rows, timeout_s, out / "ablation_heatmap.png", a.heatmap_size)
     print("wrote 3 figures to", out)
 
 

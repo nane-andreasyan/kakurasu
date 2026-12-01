@@ -40,7 +40,7 @@ def test_rows_are_appended_so_an_interrupted_run_keeps_its_work(tmp_path):
     lines = out.read_text().splitlines()
     assert len(lines) > len(first)
     assert lines[:len(first)] == first            # earlier work untouched
-    assert sum(l.startswith("solver,") for l in lines) == 1  # one header only
+    assert sum(l.startswith("run_id,") for l in lines) == 1  # one header only
     assert {r["size"] for r in _rows(out)} == {"4", "5"}
 
 
@@ -108,3 +108,48 @@ def test_solved_means_a_validated_solution_not_merely_a_returned_grid(tmp_path, 
     rows = _rows(out)
     assert [r["solved"] for r in rows if r["solver"] == "backtracking"] == ["False"]
     assert [r["solved"] for r in rows if r["solver"] == "sat"] == ["True"]
+
+
+def _plots_cli(raw, outdir):
+    return subprocess.run([sys.executable, "bench/plots.py", "--raw", str(raw),
+                           "--outdir", str(outdir)], cwd=ROOT, capture_output=True, text=True)
+
+
+def test_rows_record_timeout_and_run_id(tmp_path):
+    out = tmp_path / "raw.csv"
+    run_bench(sizes=[4], instances=1, timeout=7, configs="default", out=out)
+    run_bench(sizes=[5], instances=1, timeout=7, configs="default", out=out)
+    rows = _rows(out)
+    assert {float(r["timeout_s"]) for r in rows} == {7.0}
+    assert len({r["run_id"] for r in rows}) == 2      # one id per invocation
+
+
+def test_plots_refuses_a_file_holding_the_same_sweep_twice(tmp_path):
+    raw = tmp_path / "raw.csv"
+    run_bench(sizes=[4], instances=1, configs="default", out=raw)
+    assert _plots_cli(raw, tmp_path).returncode == 0   # a single copy is fine
+    run_bench(sizes=[4], instances=1, configs="default", out=raw)   # again, new run id
+    r = _plots_cli(raw, tmp_path)
+    assert r.returncode != 0 and "duplicate measurement" in r.stderr
+
+
+def test_plots_refuses_mixed_timeouts(tmp_path):
+    raw = tmp_path / "raw.csv"
+    run_bench(sizes=[4], instances=1, timeout=5, configs="default", out=raw)
+    run_bench(sizes=[5], instances=1, timeout=10, configs="default", out=raw)
+    r = _plots_cli(raw, tmp_path)
+    assert r.returncode != 0 and "different timeouts" in r.stderr
+
+
+def test_heatmap_title_names_an_inversion_only_when_the_data_has_one():
+    from bench.plots import _inversion_note
+    base = {(True, True, True, True): 1.0, (True, True, False, False): 1.2,
+            (False, False, False, False): 50.0}
+    assert _inversion_note(base) == ""                      # all-on is cheapest: no claim
+    inv = {**base, (True, True, True, True): 40.0, (True, True, False, False): 2.0}
+    note = _inversion_note(inv)
+    assert "forward-check+propagate+white-first+fewest-first" in note and "40" in note
+    assert "forward-check+propagate (2 ms)" in note
+    # identical-by-construction cells never count as an inversion
+    dup = {(True, True, True, True): 1.0, (False, True, True, True): 9.0}
+    assert _inversion_note(dup) == ""

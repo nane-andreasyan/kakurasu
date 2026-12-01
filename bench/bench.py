@@ -26,6 +26,7 @@ import csv
 import itertools
 import statistics
 import sys
+import uuid
 import time
 from pathlib import Path
 
@@ -38,7 +39,7 @@ from kakurasu.trace import TraceRecorder  # noqa: E402
 
 TOGGLES = ("forward_check", "propagate", "white_first", "fewest_first")
 FIELDS = [
-    "solver", "size", "instance", "seed_used", "difficulty",
+    "run_id", "timeout_s", "solver", "size", "instance", "seed_used", "difficulty",
     *TOGGLES, "duplicate_of",
     "solved", "timed_out", "skipped", "repeats", "runtime_ms",
     "nodes", "backtracks", "cells_forced", "patterns_pruned",
@@ -83,13 +84,13 @@ def _run_once(solver: str, opts: dict | None, puzzle, timeout: float) -> dict:
             "solved": res.solution is not None and validate(board, res.solution).solved}
 
 
-def _row(solver, opts, puzzle, idx, timeout, repeats) -> dict:
+def _row(solver, opts, puzzle, idx, timeout, repeats, run_id) -> dict:
     runs = [_run_once(solver, opts, puzzle, timeout) for _ in range(repeats)]
     first = runs[0]
     m = first["m"]
     row = {f: "" for f in FIELDS}
     row.update(
-        solver=solver, size=puzzle.n, instance=idx, seed_used=puzzle.seed_used,
+        run_id=run_id, timeout_s=timeout, solver=solver, size=puzzle.n, instance=idx, seed_used=puzzle.seed_used,
         difficulty=puzzle.difficulty, skipped=False, repeats=repeats,
         solved=first["solved"], timed_out=first["result"].timed_out,
         runtime_ms=round(statistics.median(r["m"]["runtime_ms"] for r in runs), 4),
@@ -128,6 +129,9 @@ def run_bench(sizes, instances, out, timeout=5, configs="all", repeats=1,
         if warm:
             _run_once(solver, opts, warm[0], timeout)
 
+    # one id per invocation; plots.py uses it to name the culprit when a file
+    # holds the same measurement twice
+    run_id = time.strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:6]
     new_file = not out.exists() or out.stat().st_size == 0
     skip_from: dict[tuple, int] = {}
     with out.open("a", newline="") as f:
@@ -139,7 +143,7 @@ def run_bench(sizes, instances, out, timeout=5, configs="all", repeats=1,
                 ck = (solver, _key(opts) if opts else "")
                 if ck in skip_from:
                     row = {x: "" for x in FIELDS}
-                    row.update(solver=solver, size=n, skipped=True,
+                    row.update(run_id=run_id, timeout_s=timeout, solver=solver, size=n, skipped=True,
                                solved="", timed_out="",
                                **(dict(opts, duplicate_of=duplicate_of(opts)) if opts else {}))
                     w.writerow(row)
@@ -147,7 +151,7 @@ def run_bench(sizes, instances, out, timeout=5, configs="all", repeats=1,
                     continue
                 timed = []
                 for i, puzzle in enumerate(corpus[n]):
-                    row = _row(solver, opts, puzzle, i, timeout, repeats)
+                    row = _row(solver, opts, puzzle, i, timeout, repeats, run_id)
                     w.writerow(row)
                     f.flush()
                     timed.append(row["timed_out"])
