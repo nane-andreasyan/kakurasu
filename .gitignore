@@ -6,3 +6,4 @@ __pycache__/
 # benchmark outputs: keep the directory, ignore its contents
 results/*
 !results/.gitkeep
+.pytest_cache/
