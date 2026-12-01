@@ -7,6 +7,13 @@ from kakurasu.trace import TraceRecorder
 OFF = Options(forward_check=False, propagate=False, white_first=False, fewest_first=False)
 ALL_ON = Options()   # all four default True
 
+
+def _only(events, kind):
+    """The single event of this kind, asserting there is exactly one."""
+    matches = [e for e in events if e.kind == kind]
+    assert len(matches) == 1, f"expected one {kind} event, got {len(matches)}"
+    return matches[0]
+
 METRIC_KEYS = {
     "nodes_explored", "backtracks", "cells_forced_by_propagation",
     "patterns_pruned", "patterns_remaining_after_presearch", "runtime_ms",
@@ -152,10 +159,19 @@ def test_every_configuration_finds_a_valid_solution():
 
 
 def test_propagate_implies_filtering_so_forward_check_is_a_noop():
-    b = compute_clues([[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]])
-    a = solve(b, Options(forward_check=False, propagate=True), TraceRecorder(enabled=False))
-    c = solve(b, Options(forward_check=True,  propagate=True), TraceRecorder(enabled=False))
-    assert a.metrics["nodes_explored"] == c.metrics["nodes_explored"]
+    # On the 4x4 both configurations explore 0 nodes (pre-search propagation
+    # settles every cell), so 0 == 0 would pass however far apart they drifted.
+    # The 6x6 branches under every one of these four pairs, so the comparison
+    # has something to compare.
+    grid = [[1,0,0,1,0,1],[0,1,1,0,1,0],[1,1,0,0,0,1],
+            [0,0,1,1,1,0],[1,0,1,0,0,1],[0,1,0,1,1,0]]
+    b = compute_clues(grid)
+    for wf, ff in itertools.product([False, True], repeat=2):
+        a = solve(b, Options(False, True, wf, ff), TraceRecorder(enabled=False)).metrics
+        c = solve(b, Options(True,  True, wf, ff), TraceRecorder(enabled=False)).metrics
+        assert a["nodes_explored"] > 0, (wf, ff)   # the comparison is not vacuous
+        assert a["nodes_explored"] == c["nodes_explored"], (wf, ff)
+        assert a["backtracks"] == c["backtracks"], (wf, ff)
 
 
 def test_optimizations_explore_far_fewer_nodes_than_baseline():
@@ -263,6 +279,76 @@ def test_metrics_keys_are_complete_under_every_configuration():
     for flags in itertools.product([False, True], repeat=4):
         r = solve(b, Options(*flags), TraceRecorder(enabled=False))
         assert set(r.metrics) == METRIC_KEYS, flags
+
+
+def test_presearch_summary_explain_matches_what_propagation_actually_did():
+    # These strings render verbatim in the app's explanation panel, so each of
+    # the three outcomes has to be stated truthfully — in particular neither of
+    # the two no-search outcomes may promise a search that never runs.
+    settled = Board(n=4, rows=(0,) * 4, cols=(0,) * 4)
+    partial = compute_clues([[0,0,1,0],[0,0,1,1],[1,1,0,0],[1,1,1,1]])
+    clash = Board(n=2, rows=(1, 1), cols=(1, 0))  # rows force column sums (3, 0)
+
+    r = solve(settled, ALL_ON, TraceRecorder(enabled=True))
+    e = _only(r.trace.events, "presearch_summary")
+    assert e.payload["count"] == 16 and r.metrics["nodes_explored"] == 0
+    assert "settled all 16 cells" in e.explain
+    assert "no search runs at all" in e.explain
+    assert "need a search" not in e.explain
+
+    r = solve(partial, ALL_ON, TraceRecorder(enabled=True))
+    e = _only(r.trace.events, "presearch_summary")
+    k = e.payload["count"]
+    assert 0 < k < 16 and r.metrics["nodes_explored"] > 0
+    assert f"settled {k} of the 16 cells" in e.explain
+    assert f"the remaining {16 - k} need a search" in e.explain
+
+    r = solve(clash, ALL_ON, TraceRecorder(enabled=True))
+    e = _only(r.trace.events, "presearch_summary")
+    assert r.solution is None and e.payload["contradiction"] is True
+    assert "ran into a contradiction" in e.explain
+    assert "no search is needed" in e.explain
+    assert "need a search" not in e.explain
+    assert _only(r.trace.events, "presearch_conflict").explain
+
+
+def test_each_trace_event_kind_has_exactly_one_payload_shape():
+    # Task 12 dispatches on `kind` and indexes the payload directly, so one
+    # kind arriving with two different key sets is a runtime error there.
+    boards = [
+        compute_clues([[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]]),
+        compute_clues([[0,0,1,0],[0,0,1,1],[1,1,0,0],[1,1,1,1]]),
+        Board(n=4, rows=(0,) * 4, cols=(0,) * 4),            # solved pre-search
+        Board(n=2, rows=(1, 1), cols=(1, 0)),                # pre-search clash
+        Board(n=4, rows=(11, 0, 0, 0), cols=(0, 0, 0, 0)),   # no pattern at all
+    ]
+    shapes = {}
+    for b in boards:
+        for flags in itertools.product([False, True], repeat=4):
+            for e in solve(b, Options(*flags), TraceRecorder(enabled=True)).trace.events:
+                keys = frozenset(e.payload)
+                first = shapes.setdefault(e.kind, keys)
+                assert first == keys, (e.kind, sorted(first), sorted(keys))
+    assert {"init", "exhausted", "solved", "assign", "backtrack", "conflict",
+            "prune", "forced", "select_cell",
+            "presearch_summary", "presearch_conflict"} <= set(shapes)
+
+
+def test_propagating_solver_honours_its_deadline():
+    # A propagating node drags a whole fixpoint sweep behind it, and the
+    # pre-search pass is one sweep before any node exists. Both must be inside
+    # the deadline's reach, or a benchmark harness cannot honour its own
+    # timeout. The bound is deliberately 12x the deadline: before the fix this
+    # board overshot by ~19x (935 ms against 50 ms), so the gap is not subtle.
+    import time
+    n = 20
+    b = compute_clues([[int((i * 5 + j) % 3 == 0) for j in range(n)] for i in range(n)])
+    t0 = time.perf_counter()
+    r = solve(b, ALL_ON, TraceRecorder(enabled=False), timeout_s=0.05)
+    elapsed = time.perf_counter() - t0
+    assert r.timed_out and r.solution is None
+    assert set(r.metrics) == METRIC_KEYS
+    assert elapsed < 0.6, f"overshot a 50 ms deadline by {elapsed * 1000:.0f} ms"
 
 
 def test_disabled_recorder_builds_no_trace_events_under_every_configuration():

@@ -38,6 +38,26 @@ ablation study can switch each one on and off:
 
 Every filtered pattern and every assignment is recorded on a single trail, so
 undoing a branch restores the domains to exactly the sets they held before it.
+
+Trace event kinds and their payload keys. One kind means one shape, so a
+consumer can dispatch on ``kind`` and index the payload without guarding —
+which is why the two pre-search events have kinds of their own rather than
+reusing ``forced`` and ``conflict`` with a different shape:
+
+======================  ====================================================
+``init``                n, rows, cols, forward_check, propagate, white_first,
+                        fewest_first
+``presearch_summary``   count, percent, patterns_remaining, contradiction
+``presearch_conflict``  line_kind, index, clue
+``select_cell``         row, col
+``assign``              row, col, value
+``prune``               row, col, value, removed, row_remaining, col_remaining
+``forced``              row, col, value, count, line
+``conflict``            row, col, value
+``backtrack``           row, col, value
+``solved``              nodes
+``exhausted``           nodes, timed_out
+======================  ====================================================
 """
 from __future__ import annotations
 
@@ -49,6 +69,10 @@ from kakurasu.patterns import patterns_for
 from kakurasu.trace import Trace, TraceRecorder
 
 _CLOCK_CHECK_INTERVAL = 1000
+# With propagation on, a single node drags a whole fixpoint sweep over all 2n
+# domains behind it, so 1000 nodes between clock reads can be many seconds of
+# work. Propagating runs explore few nodes anyway, so check far more often.
+_PROPAGATING_CLOCK_CHECK_INTERVAL = 16
 
 # Trail entry tags. A cell entry is (_CELL, r, c); a domain entry is
 # (_DOM, domains_list, index, removed_set).
@@ -109,11 +133,17 @@ def _remaining(row_domains, col_domains):
     return sum(len(d) for d in row_domains) + sum(len(d) for d in col_domains)
 
 
-def _unsatisfiable_result(board, row_domains, col_domains, reason, recorder, start):
+def _unsatisfiable_result(board, options, row_domains, col_domains, reason, recorder, start):
     if recorder.enabled:
-        recorder.emit("init", {"n": board.n, "rows": list(board.rows), "cols": list(board.cols)},
-                      f"Checking a {board.n}x{board.n} puzzle before any search starts.")
-        recorder.emit("exhausted", {"nodes": 0}, reason)
+        # Same payload shape as the main path's init/exhausted: one event kind
+        # means one set of keys, so a consumer never has to guard a lookup.
+        recorder.emit(
+            "init",
+            {"n": board.n, "rows": list(board.rows), "cols": list(board.cols),
+             "forward_check": options.forward_check, "propagate": options.propagate,
+             "white_first": options.white_first, "fewest_first": options.fewest_first},
+            f"Checking a {board.n}x{board.n} puzzle before any search starts.")
+        recorder.emit("exhausted", {"nodes": 0, "timed_out": False}, reason)
     return SolveResult(
         solution=None,
         metrics=_metrics(start=start, remaining=_remaining(row_domains, col_domains)),
@@ -135,9 +165,15 @@ def _metrics(
 ):
     """The eight metric keys every result carries, on every path.
 
-    ``forced`` counts cells propagation decided without a branch (pre-search
-    pass included), ``pruned`` counts pattern removals over the whole run, and
-    ``remaining`` is the size of all 2n domains immediately after the
+    ``forced`` and ``pruned`` are both *cumulative work* counters, not net
+    counts of the final state: ``forced`` counts cells propagation decided
+    without a branch and ``pruned`` counts pattern removals, each over the
+    whole run, undone branches included. So ``forced`` can exceed the n*n
+    cells on the board and ``pruned`` the patterns the board started with.
+    That is deliberate — they are the counterparts of SAT's cumulative unit
+    propagations, which the app's metrics table compares them against.
+
+    ``remaining`` is the net size of all 2n domains immediately after the
     pre-search pass — snapshotted there, because the domains keep shrinking
     and growing again as the search moves.
     """
@@ -164,7 +200,7 @@ def solve(
     # 1-indexed clue lookups are done as clue[i-1]; masks use bit (pos-1).
     row_domains, col_domains, empty_reason = _build_domains(board)
     if empty_reason is not None:
-        return _unsatisfiable_result(board, row_domains, col_domains,
+        return _unsatisfiable_result(board, options, row_domains, col_domains,
                                      empty_reason, recorder, start)
 
     # Propagation is defined over filtered domains, so it implies filtering.
@@ -186,10 +222,16 @@ def solve(
     forced_total = 0
     pruned_total = 0
     deadline = None if timeout_s is None else start + timeout_s
+    clock_interval = (_PROPAGATING_CLOCK_CHECK_INTERVAL if propagating
+                      else _CLOCK_CHECK_INTERVAL)
     emit = recorder.emit
     # Trace pattern: every emit site is wrapped in `if tracing:` so that with
     # tracing off no payload dict, f-string or helper sum is ever built.
     tracing = recorder.enabled
+
+    def _check_deadline():
+        if deadline is not None and time.perf_counter() >= deadline:
+            raise _Timeout
 
     def _prune(domains, idx, bit, value):
         """Drop every pattern of line ``idx`` whose ``bit`` disagrees; log it.
@@ -282,6 +324,9 @@ def solve(
         forced_here = 0
         changed = True
         while changed:
+            # One sweep is the fixpoint's unit of work, so this bounds the
+            # overshoot past the deadline at a single sweep.
+            _check_deadline()
             changed = False
             for is_row in (True, False):
                 domains = row_domains if is_row else col_domains
@@ -410,20 +455,43 @@ def solve(
 
     presearch_forced = 0
     presearch_bad = None
+    timed_out = False
     if propagating:
-        presearch_forced, presearch_bad = _propagate()
-        if tracing and n:
-            emit(
-                "forced",
-                {"count": presearch_forced,
-                 "percent": 100.0 * presearch_forced / (n * n),
-                 "patterns_remaining": _remaining(row_domains, col_domains)},
-                f"Before any guessing, propagating the clues against each other "
-                f"settled {presearch_forced} of the {n * n} cells; the rest need "
-                "a search because no single line pins them down.",
-            )
+        # Inside its own timeout guard: on a large board one fixpoint pass can
+        # outlast a short deadline all by itself.
+        try:
+            presearch_forced, presearch_bad = _propagate()
+        except _Timeout:
+            timed_out = True
     # Snapshot now: the domains keep changing once the search starts.
     remaining_after_presearch = _remaining(row_domains, col_domains)
+
+    if propagating and tracing and n and not timed_out:
+        if presearch_bad is not None:
+            tail = (
+                f"settled {presearch_forced} of the {n * n} cells and then ran into a "
+                "contradiction between two clues, so no search is needed to rule this "
+                "puzzle out."
+            )
+        elif presearch_forced == n * n:
+            tail = (
+                f"settled all {n * n} cells on its own, so there is nothing left to "
+                "guess and no search runs at all."
+            )
+        else:
+            tail = (
+                f"settled {presearch_forced} of the {n * n} cells; the remaining "
+                f"{n * n - presearch_forced} need a search because no single line "
+                "pins them down."
+            )
+        emit(
+            "presearch_summary",
+            {"count": presearch_forced,
+             "percent": 100.0 * presearch_forced / (n * n),
+             "patterns_remaining": remaining_after_presearch,
+             "contradiction": presearch_bad is not None},
+            "Before any guessing, propagating the clues against each other " + tail,
+        )
 
     def _search() -> bool:
         nonlocal nodes, backtracks
@@ -446,7 +514,7 @@ def solve(
             emit("select_cell", {"row": r + 1, "col": c + 1}, explain)
         for value in values:
             nodes += 1
-            if deadline is not None and nodes % _CLOCK_CHECK_INTERVAL == 0:
+            if deadline is not None and nodes % clock_interval == 0:
                 if time.perf_counter() >= deadline:
                     raise _Timeout
             mark = len(trail)
@@ -482,9 +550,10 @@ def solve(
                 )
         return False
 
-    timed_out = False
     solved = False
-    if presearch_bad is None:
+    if timed_out:
+        pass
+    elif presearch_bad is None:
         try:
             solved = _search()
         except _Timeout:
@@ -494,8 +563,9 @@ def solve(
         line = f"row {i + 1}" if kind == _ROW else f"column {i + 1}"
         clue = board.rows[i] if kind == _ROW else board.cols[i]
         emit(
-            "conflict",
-            {"presearch": True, "line": line},
+            "presearch_conflict",
+            {"line_kind": "row" if kind == _ROW else "col", "index": i + 1,
+             "clue": clue},
             f"Propagating the clues before any guessing left no pattern at all for "
             f"{line}, so its clue {clue} cannot be met alongside the others and the "
             "puzzle has no solution.",
@@ -518,14 +588,14 @@ def solve(
         elif presearch_bad is not None:
             emit(
                 "exhausted",
-                {"nodes": nodes},
+                {"nodes": nodes, "timed_out": False},
                 "Propagation alone reached a contradiction, so no search was needed "
                 "to know this puzzle has no solution.",
             )
         else:
             emit(
                 "exhausted",
-                {"nodes": nodes},
+                {"nodes": nodes, "timed_out": False},
                 "Every combination was tried and each one broke a clue, so this "
                 "puzzle has no solution.",
             )
