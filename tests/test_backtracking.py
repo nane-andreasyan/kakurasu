@@ -90,3 +90,46 @@ def test_baseline_solves_every_random_instance_up_to_five():
             b = compute_clues(grid)
             r = solve(b, OFF, TraceRecorder(enabled=False))
             assert validate(b, r.solution).solved
+
+
+def test_empty_domain_is_reported_unsatisfiable_without_searching():
+    # Clue 11 > max_clue(4) = 10: no pattern exists, so no search should run
+    # (and a large board must not fall into an unbounded search/timeout).
+    b = Board(n=12, rows=(79,) + (0,) * 11, cols=(0,) * 12)  # max_clue(12)=78
+    r = solve(b, OFF, TraceRecorder(enabled=True), timeout_s=5)
+    assert r.solution is None and not r.timed_out
+    assert r.metrics["nodes_explored"] == 0 and set(r.metrics) == METRIC_KEYS
+    last = r.trace.events[-1]
+    assert last.kind == "exhausted"
+    assert "Row 1" in last.explain and "79" in last.explain and "78" in last.explain
+
+
+def test_zero_clues_solve_to_an_all_white_line():
+    grid = [[0, 0, 0, 0], [0, 1, 0, 1], [0, 0, 0, 0], [0, 1, 1, 0]]
+    b = compute_clues(grid)
+    assert b.rows[0] == 0 and b.rows[2] == 0 and b.cols[0] == 0
+    r = solve(b, OFF, TraceRecorder(enabled=False))
+    assert validate(b, r.solution).solved
+    assert r.solution[0] == [0, 0, 0, 0] and r.solution[2] == [0, 0, 0, 0]
+    assert all(row[0] == 0 for row in r.solution)
+
+
+def test_all_zero_board_has_only_the_empty_solution():
+    b = Board(n=4, rows=(0,) * 4, cols=(0,) * 4)
+    r = solve(b, OFF, TraceRecorder(enabled=False))
+    assert r.solution == [[0] * 4 for _ in range(4)]
+
+
+def test_disabled_recorder_builds_no_trace_events():
+    b = compute_clues([[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]])
+    rec = TraceRecorder(enabled=False)
+    r = solve(b, OFF, rec)
+    # Guarded emit sites: nothing is emitted at all when tracing is off.
+    assert rec._total == 0 and r.trace.events == []
+
+
+def test_node_counts_unchanged_by_trace_setting():
+    b = compute_clues([[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]])
+    on = solve(b, OFF, TraceRecorder(enabled=True)).metrics
+    off = solve(b, OFF, TraceRecorder(enabled=False)).metrics
+    assert (on["nodes_explored"], on["backtracks"]) == (off["nodes_explored"], off["backtracks"]) == (82, 66)
