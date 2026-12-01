@@ -93,7 +93,7 @@ def test_baseline_solves_every_random_instance_up_to_five():
 
 
 def test_empty_domain_is_reported_unsatisfiable_without_searching():
-    # Clue 11 > max_clue(4) = 10: no pattern exists, so no search should run
+    # Clue 79 > max_clue(12) = 78: no pattern exists, so no search should run
     # (and a large board must not fall into an unbounded search/timeout).
     b = Board(n=12, rows=(79,) + (0,) * 11, cols=(0,) * 12)  # max_clue(12)=78
     r = solve(b, OFF, TraceRecorder(enabled=True), timeout_s=5)
