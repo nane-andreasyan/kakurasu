@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kakurasu Solver</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <h1>Kakurasu Solver</h1>
+  </header>
+
+  <!-- Tab bar. To add a mode: add a <button role="tab" data-tab="NAME" aria-controls="panel-NAME">
+       here and a <section id="panel-NAME" class="panel" role="tabpanel" hidden> below,
+       then call registerMode('NAME', {...}) in app.js. -->
+  <nav class="tabs" role="tablist" aria-label="Modes">
+    <button class="tab" role="tab" id="tab-play" data-tab="play" aria-controls="panel-play" aria-selected="true">Play Mode</button>
+    <button class="tab" role="tab" id="tab-solver" data-tab="solver" aria-controls="panel-solver" aria-selected="false" disabled title="Coming soon">Solver Mode</button>
+    <!-- Rules tab goes here -->
+  </nav>
+
+  <main id="main">
+    <section class="panel" id="panel-play" role="tabpanel" aria-labelledby="tab-play">
+      <p class="howto">
+        Shade cells so each row and column adds up to its target number. A shaded cell is worth
+        its <strong>position in its line</strong> (shown inside the cell): shading columns 1 and 4 of a row
+        makes that row total 1 + 4 = 5. Row targets are on the right, column targets are underneath.
+        A target shows a <strong>&#10003;</strong> and turns green when it is met.
+      </p>
+
+      <div class="controls">
+        <label class="field">Puzzle size
+          <select id="play-size"></select>
+        </label>
+        <label class="field">Difficulty
+          <select id="play-difficulty"></select>
+        </label>
+        <button type="button" id="play-new" class="btn">New puzzle</button>
+      </div>
+
+      <p id="play-info" class="info" aria-live="polite"></p>
+      <div id="play-grid" class="grid-wrap"></div>
+
+      <div class="actions">
+        <button type="button" id="play-check" class="btn primary">Check</button>
+        <button type="button" id="play-reset" class="btn">Reset</button>
+        <button type="button" id="play-reveal" class="btn">Reveal</button>
+      </div>
+      <p id="play-msg" class="msg" role="status" aria-live="polite"></p>
+      <p class="hint">Tip: click a cell or press Space/Enter to shade it; arrow keys move between cells.</p>
+    </section>
+
+    <section class="panel" id="panel-solver" role="tabpanel" aria-labelledby="tab-solver" hidden></section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

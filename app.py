@@ -174,3 +174,8 @@ def puzzles():
 _static = Path(__file__).resolve().parent / "static"
 if _static.is_dir():  # Task 11 creates it; the API works without it
     app.mount("/", StaticFiles(directory=_static, html=True), name="static")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000)
