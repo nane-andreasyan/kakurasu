@@ -8,6 +8,7 @@
 // here: app.js imports the mode modules, so importing back would be a cycle.
 import { renderGrid } from './grid.js';
 import { api, setMessage } from './shared.js';
+import { initRules } from './rules.js';
 import {
   initialState, applyEvent, stateAt, buildCheckpoints,
   traceBanner, gapBefore, panelStatus, fmt,
@@ -20,13 +21,16 @@ export function registerMode(name, hooks) { modes[name] = hooks; }
 
 function showTab(name) {
   document.querySelectorAll('[role="tab"]').forEach((t) => {
-    t.setAttribute('aria-selected', String(t.dataset.tab === name));
+    const sel = t.dataset.tab === name;
+    t.setAttribute('aria-selected', String(sel));
+    t.tabIndex = sel ? 0 : -1;      // roving tabindex: only the selected tab is a tab stop
   });
   document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
   if (modes[name] && modes[name].onShow) modes[name].onShow();
 }
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];
+tabs.forEach((t) => { t.tabIndex = t.getAttribute('aria-selected') === 'true' ? 0 : -1; });
 tabs.forEach((t, i) => {
   t.addEventListener('click', () => showTab(t.dataset.tab));
   t.addEventListener('keydown', (ev) => {
@@ -35,6 +39,8 @@ tabs.forEach((t, i) => {
     let next = null;
     if (ev.key === 'ArrowRight') next = enabled[(k + 1) % enabled.length];
     if (ev.key === 'ArrowLeft') next = enabled[(k - 1 + enabled.length) % enabled.length];
+    if (ev.key === 'Home') next = enabled[0];
+    if (ev.key === 'End') next = enabled[enabled.length - 1];
     if (next) { ev.preventDefault(); next.focus(); showTab(next.dataset.tab); }
   });
 });
@@ -564,6 +570,15 @@ function initSolver() {
 /* ---------- boot ---------- */
 
 registerMode('play', {});
+
+let rulesBuilt = false;
+registerMode('rules', {
+  onShow() {
+    if (rulesBuilt) return;
+    rulesBuilt = true;
+    initRules(document.getElementById('panel-rules'));
+  },
+});
 
 let solverStarted = false;
 registerMode('solver', {
