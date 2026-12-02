@@ -75,7 +75,11 @@ select, .btn {
 .cell {
   width: var(--cell); height: var(--cell); padding: 0; cursor: pointer;
   background: var(--surface); border: 2px solid var(--border); border-radius: 4px;
-  font: 700 .95rem system-ui, sans-serif; color: var(--accent-ink);
+  font-family: system-ui, sans-serif; font-weight: 700; color: var(--accent-ink);
+  /* Scales with the cell. A fixed size was fine at 52px cells but spilled
+     two-digit weights ("15") out of the ~26px cells a 15x15 solver board
+     gets, so the digits ran over their borders. */
+  font-size: clamp(8px, calc(var(--cell) * .44), 15px);
 }
 .cell:hover:not(:disabled) { border-color: var(--accent); }
 /* Shaded = colour + the cell's weight printed inside + an inset frame */
@@ -102,10 +106,18 @@ select, .btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   line-height: 1.1; border: 2px solid var(--border); border-radius: 4px; background: var(--surface);
   position: relative; padding: 2px;
+  /* A clue box is only (cell + 1rem) wide. At 15x15 that is ~42px holding a
+     three-digit clue and "now 106"; clipping is the backstop if a long
+     string still will not fit, so it can never paint over the grid. */
+  overflow: hidden;
 }
-.clue-val { font-weight: 800; font-size: 1.05rem; }
-.clue-live { font-size: .68rem; color: var(--ink-soft); }
-.clue-mark { position: absolute; top: 0; right: 3px; font-weight: 800; color: var(--ok); }
+/* All three scale with the cell, for the same reason as .cell above. */
+.clue-val { font-weight: 800; font-size: clamp(9px, calc(var(--cell) * .40), 17px); }
+.clue-live { font-size: clamp(8px, calc(var(--cell) * .30), 11px); color: var(--ink-soft); }
+.clue-mark {
+  position: absolute; top: 0; right: 3px; font-weight: 800; color: var(--ok);
+  font-size: clamp(8px, calc(var(--cell) * .34), 14px);
+}
 /* Satisfied = green + checkmark + heavier double border */
 .clue.ok { background: var(--ok-bg); border: 3px double var(--ok); }
 .clue.ok .clue-val { color: var(--ok); }
@@ -181,6 +193,11 @@ body:has(#panel-play:not([hidden])) main { max-width: 1030px; }
 /* The solver boards are read-only and carry extra, non-colour cell marks. */
 .solver-grid .board { --cell: clamp(18px, calc((min(44vw, 540px) - 90px) / (var(--n) + 2)), 36px); }
 .solver-grid .cell { position: relative; cursor: default; }
+/* The small corner digit (what a cell gives its COLUMN clue) is a teaching
+   aid for Play mode, where a player is adding the sums up themselves. On a
+   read-only solver board it is clutter, and on a 15x15 it would render at
+   about 7px. The marks that matter here are shaded/unset/forced. */
+.solver-grid .cell-colw { display: none; }
 .solver-grid .cell.unset { border-style: dashed; background: var(--bg); }
 /* decided white: a dot, so "white" is never just the absence of colour */
 .solver-grid .cell.decided-white::after {
