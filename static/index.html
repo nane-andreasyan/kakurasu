@@ -103,11 +103,13 @@
           <span class="toggle-name">White first</span>
           <span class="toggle-desc">When the search does have to guess, try leaving the
             cell empty before trying it shaded. The idea is to guess the more common
-            answer first &mdash; but in these puzzles it is the wrong way round: solutions
-            are about two thirds shaded even on a 4&times;4, and 85% shaded from
-            13&times;13 up. So it usually guesses wrong, and the search grows &mdash;
-            typically 1.5 to 4 times as many steps as trying shaded first. Turn it off
-            and watch the step count fall.</span>
+            answer first. Whether that helps depends entirely on the puzzle: up to
+            10&times;10 ours are about half shaded and it makes almost no difference,
+            but from 11&times;11 up they are 64&ndash;86% shaded &mdash; a unique
+            puzzle that big can only be built near a density extreme &mdash; so
+            guessing &ldquo;empty&rdquo; is usually wrong and the search grows, by up
+            to 4&times; at 15&times;15. Off by default for that reason; on a large grid,
+            turn it on and watch the step count climb.</span>
         </label>
         <label class="toggle">
           <input type="checkbox" id="solver-opt-fewest_first" checked>

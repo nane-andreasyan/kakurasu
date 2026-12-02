@@ -36,8 +36,13 @@ def test_difficulty_served_from_corpus_when_it_exists():
     assert r["requested_difficulty"] == "hard" and r["note"] is None
 
 
+# 4x4 is the stable case: every one of the 2^16 grids was enumerated and all
+# 64,382 uniquely solvable boards are easy, so no corpus rebuild can ever give
+# it a medium or a hard. 5x5 and 6x6 now carry a medium (the builder hunts for
+# the rare ones), so asking for hard falls back one step rather than two.
 @pytest.mark.parametrize("n,asked,got", [
-    (5, "hard", "easy"), (6, "medium", "easy"),
+    (4, "medium", "easy"), (4, "hard", "easy"),
+    (5, "hard", "medium"), (6, "hard", "medium"),
     (13, "medium", "easy"), (15, "medium", "easy"),
 ])
 def test_missing_difficulty_returns_nearest_and_says_so(n, asked, got):
