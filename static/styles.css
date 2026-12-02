@@ -153,7 +153,11 @@ select, .btn {
 /* Two boards side by side need more room than the single-board modes. Where
    :has() is missing the 860px cap just means the boards scroll inside their
    wrappers, which is the same fallback Play mode already has. */
-body:has(#panel-solver:not([hidden])) main { max-width: 1180px; }
+body:has(#panel-solver:not([hidden])) main { max-width: 1600px; }
+/* Only the boards want that width. Everything else keeps a readable measure,
+   or the prose and the metrics table stretch across the whole monitor. */
+body:has(#panel-solver:not([hidden])) .legend { max-width: 92ch; }
+body:has(#panel-solver:not([hidden])) .metrics { max-width: 900px; }
 
 /* Play mode needs the room too. A board is 96px of labels and gaps plus
    (n+1) cells, so 15x15 at the 52px ceiling wants 928px and overflowed the
@@ -191,7 +195,15 @@ body:has(#panel-play:not([hidden])) main { max-width: 1030px; }
 .summary.bad { color: var(--warn); background: var(--warn-bg); padding: 6px 9px; border-radius: 4px; font-weight: 600; }
 
 /* The solver boards are read-only and carry extra, non-colour cell marks. */
-.solver-grid .board { --cell: clamp(18px, calc((min(44vw, 540px) - 90px) / (var(--n) + 2)), 36px); }
+/* Track the column the board actually sits in, rather than guessing from the
+   viewport. The old min(44vw, 540px) pinned the board at 540px however wide
+   the screen was, so a 15x15 cell was stuck at ~26px on any monitor. A panel
+   is half the page minus the 18px gap, less 48px page padding, 32px panel
+   padding and the board's own 48px of label and clue columns; 121px is that
+   arithmetic with a few pixels to spare. */
+.solver-grid .board {
+  --cell: clamp(18px, calc((min(1600px, 100vw) / 2 - 121px) / (var(--n) + 1) - 3px), 44px);
+}
 .solver-grid .cell { position: relative; cursor: default; }
 /* The small corner digit (what a cell gives its COLUMN clue) is a teaching
    aid for Play mode, where a player is adding the sums up themselves. On a
