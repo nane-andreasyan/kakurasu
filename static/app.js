@@ -280,15 +280,20 @@ function initSolver() {
         n.textContent = p.note;
         info.append(n);
       }
-      for (const panel of Object.values(panels)) resetPanel(panel, p);
-      metricsBody.textContent = '';
-      maxTotal = 0;          // or the clock would keep the last run's length
-      setTick(0);
+      clearRun();
     } catch (e) {
       if (my === token) info.textContent = `Could not load a puzzle (${e.message}).`;
     } finally {
       if (my === token) busy(false);
     }
+  }
+
+  /** Drop the last run: boards, summaries, metrics table and the shared clock. */
+  function clearRun() {
+    for (const panel of Object.values(panels)) resetPanel(panel, puzzle);
+    metricsBody.textContent = '';
+    maxTotal = 0;            // or the clock would keep the last run's length
+    setTick(0);
   }
 
   /** Blank, locked board showing the clues, before anything has been solved. */
@@ -340,7 +345,11 @@ function initSolver() {
         ? 'Ready. Press Play, or drag either scrubber.'
         : 'Both runs finished, but neither recorded any steps to play.', 'good');
     } catch (e) {
-      if (my === token) setMessage(msg, `Solve failed (${e.message}).`, 'bad');
+      if (my === token) {
+        // Do not leave the previous run's animation or numbers on screen.
+        clearRun();
+        setMessage(msg, `Solve failed (${e.message}).`, 'bad');
+      }
     } finally {
       if (my === token) busy(false);
     }
@@ -395,10 +404,14 @@ function initSolver() {
 
   function render(panel) {
     const st = panel.state;
-    const status = panelStatus(tick, panel.total);
+    const status = panelStatus(tick, panel.total, playing);
     panel.statusEl.textContent = status.text;
     panel.statusEl.classList.toggle('done', status.done && panel.total > 0);
     panel.scrub.value = String(status.step);
+    // Scrubbers drive the one shared clock, so a panel shorter than the longest
+    // run cannot be dragged without rewinding the longer one. It still shows
+    // its own step (spec 11.2).
+    panel.scrub.disabled = panel.total < maxTotal;
     if (panel.view) panel.view.update(blankView(st, (st.clues || puzzle.clues)));
     decorate(panel);
     const gap = gapBefore(panel.events, panel.index);
@@ -512,7 +525,10 @@ function initSolver() {
     if (m.solved_by_propagation_alone) {
       parts.push('Propagation alone settled every cell, so the search never branched at all.');
     }
-    if (resp.timed_out) parts.push(`Hit the ${SOLVE_TIMEOUT_S}s limit; the result is incomplete.`);
+    if (resp.invalid) {
+      parts.push('⚠ INVALID: the solver returned a grid that does not satisfy the clues, so '
+        + 'it is not shown. This is a solver defect.');
+    } else if (resp.timed_out) parts.push(`Hit the ${SOLVE_TIMEOUT_S}s limit; the result is incomplete.`);
     else if (!resp.solution) parts.push('No solution exists for these clues.');
     return parts.join(' ');
   }
@@ -523,13 +539,17 @@ function initSolver() {
     let text = `${m.backend}: ${fmt(m.cells_forced_by_probing)} of ${fmt(n * n)} cells are `
       + `forced by the formula. ${fmt(m.conflicts)} conflicts, ${fmt(m.decisions)} decisions.`;
     if (m.conflicts === 0 && m.decisions === 0) {
-      text += ' Zero conflicts and zero decisions: CDCL never searched — the encoding plus '
-        + 'unit propagation was enough, so the conflict-driven machinery never engaged.';
+      text += ' This instance needed no search at all. That is a '
+        + 'property of this small puzzle, not of the approach: at 6×6 the median is 57 '
+        + 'conflicts and at 9×9 it is 570.';
     }
     // Spec 7.3: on a unique puzzle every cell is forced. A free cell is a real
     // defect and the UI must say so loudly rather than quietly showing n^2-1.
-    const bad = free > 0 && !resp.timed_out && resp.solution;
-    if (bad) {
+    const bad = resp.invalid || (free > 0 && !resp.timed_out && resp.solution);
+    if (resp.invalid) {
+      text += ' ⚠ INVALID: the solver returned a grid that does not satisfy the clues, so '
+        + 'it is not shown. This is a solver defect.';
+    } else if (bad) {
       text += ` ⚠ ${fmt(free)} cells are NOT forced, so this puzzle has more than one `
         + 'solution. That is a generator defect, not a display quirk.';
     } else if (resp.timed_out) {
@@ -541,7 +561,13 @@ function initSolver() {
 
   /* ----- wiring ----- */
 
-  for (const t of TOGGLES) $(`solver-opt-${t}`).addEventListener('change', syncToggles);
+  for (const t of TOGGLES) {
+    $(`solver-opt-${t}`).addEventListener('change', () => {
+      syncToggles();
+      // The table and animation describe the old toggles; do not leave them up.
+      if (puzzle && maxTotal) { pause(); clearRun(); setMessage(msg, 'Options changed. Press Run to measure them.'); }
+    });
+  }
   sizeSel.addEventListener('change', () => { fillDifficulties(); newPuzzle(); });
   diffSel.addEventListener('change', newPuzzle);
   newBtn.addEventListener('click', newPuzzle);

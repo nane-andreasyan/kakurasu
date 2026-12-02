@@ -59,7 +59,7 @@ def _trace_json(trace) -> dict:
     }
 
 
-def _run_twice(run, want_trace: bool) -> dict:
+def _run_twice(board, run, want_trace: bool) -> dict:
     """`run(recorder)` -> result. Untraced pass supplies the reported metrics
     (spec section 9: tracing work must not contaminate timings); the traced
     pass, if requested, supplies only the events and traced_runtime_ms."""
@@ -68,6 +68,10 @@ def _run_twice(run, want_trace: bool) -> dict:
     metrics["traced_runtime_ms"] = None
     out = {"solution": plain.solution, "timed_out": plain.timed_out,
            "metrics": metrics, "trace": _trace_json(plain.trace)}
+    # Spec A3: a grid is validated against the clues before it is displayed.
+    if plain.solution is not None and not validate(board, plain.solution).solved:
+        out["solution"] = None
+        out["invalid"] = True
     if want_trace and not plain.timed_out:
         traced = run(TraceRecorder(enabled=True))
         metrics["traced_runtime_ms"] = traced.metrics["runtime_ms"]
@@ -124,6 +128,9 @@ def reveal(req: RevealRequest):
         return {"solution": known.solution, "source": "corpus", "timed_out": False}
     res = sat_solver.solve(board, TraceRecorder(enabled=False), probe=False,
                            timeout_s=req.timeout_s)
+    if res.solution is not None and not validate(board, res.solution).solved:
+        return {"solution": None, "source": "solved", "timed_out": res.timed_out,
+                "invalid": True}
     return {"solution": res.solution, "source": "solved", "timed_out": res.timed_out}
 
 
@@ -132,6 +139,7 @@ def solve_backtracking(req: BacktrackingRequest):
     board = _board(req.clues)
     opts = Options(**req.options.model_dump())
     return _run_twice(
+        board,
         lambda rec: backtracking.solve(board, opts, rec, timeout_s=req.timeout_s),
         req.trace)
 
@@ -140,6 +148,7 @@ def solve_backtracking(req: BacktrackingRequest):
 def solve_sat(req: SatRequest):
     board = _board(req.clues)
     return _run_twice(
+        board,
         lambda rec: sat_solver.solve(board, rec, probe=True, timeout_s=req.timeout_s),
         req.trace)
 

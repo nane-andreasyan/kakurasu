@@ -342,13 +342,13 @@ export function gapBefore(events, i) {
  * since. That gap is the whole point of the dual transport (spec 11.2) and
  * must not be normalised away.
  */
-export function panelStatus(tick, total) {
+export function panelStatus(tick, total, playing = false) {
   // A trace with no events was not "finished" — it was never recorded (the
   // untraced pass timed out, so the server skipped the traced one). Saying
   // "done" there, and later "finished 4,067 steps ago", would be a lie.
   if (total === 0) return { step: 0, done: false, text: 'no steps to play' };
   const step = Math.min(tick, total);
-  if (step < total) return { step, done: false, text: `step ${fmt(step)} / ${fmt(total)} — running` };
+  if (step < total) return { step, done: false, text: `step ${fmt(step)} / ${fmt(total)}${playing ? ' — running' : ''}` };
   const ago = tick - total;
   return {
     step,

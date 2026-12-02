@@ -256,7 +256,8 @@ test('gapBefore reports the steps truncation dropped, and only there', () => {
 });
 
 test('a finished panel reports how far ahead it finished', () => {
-  assert.deepEqual(panelStatus(20, 51), { step: 20, done: false, text: 'step 20 / 51 — running' });
+  assert.deepEqual(panelStatus(20, 51), { step: 20, done: false, text: 'step 20 / 51' });
+  assert.deepEqual(panelStatus(20, 51, true), { step: 20, done: false, text: 'step 20 / 51 — running' });
   assert.deepEqual(panelStatus(51, 51), { step: 51, done: true, text: 'step 51 / 51  ✓ done' });
   assert.deepEqual(panelStatus(4118, 51), {
     step: 51, done: true, text: 'step 51 / 51  ✓ done — finished 4,067 steps ago',

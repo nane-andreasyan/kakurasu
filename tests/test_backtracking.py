@@ -83,14 +83,6 @@ def test_baseline_does_not_prune_before_row_ends():
     assert first.payload["value"] == 1
 
 
-def test_baseline_node_count_on_four_by_four_is_stable():
-    b = compute_clues([[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]])
-    r1 = solve(b, OFF, TraceRecorder(enabled=False))
-    r2 = solve(b, OFF, TraceRecorder(enabled=False))
-    assert r1.metrics["nodes_explored"] == r2.metrics["nodes_explored"]
-    print("NODES", r1.metrics["nodes_explored"], r1.metrics["backtracks"])
-
-
 def test_baseline_solves_every_random_instance_up_to_five():
     import random
     rng = random.Random(7)

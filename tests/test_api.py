@@ -143,3 +143,23 @@ def test_corpus_index_has_no_solutions():
     r = client.get("/api/puzzles").json()
     assert r["sizes"]["9"]["difficulty_counts"]["hard"] == 1
     assert "solution" not in r["sizes"]["9"]["puzzles"][0]
+
+
+def test_invalid_solver_output_is_withheld_and_flagged(monkeypatch):
+    # Spec A3: a grid that fails the clues must never reach the display.
+    import app as app_module
+    from kakurasu.board import compute_clues
+    b = compute_clues([[1, 0], [0, 1]])
+    clues = {"rows": list(b.rows), "cols": list(b.cols)}
+    real = app_module.sat_solver.solve
+
+    def bad(board, rec, **kw):
+        res = real(board, rec, **kw)
+        res.solution = [[0, 0], [0, 0]]
+        return res
+
+    monkeypatch.setattr(app_module.sat_solver, "solve", bad)
+    r = post("/api/solve/sat", clues=clues, trace=False).json()
+    assert r["solution"] is None and r["invalid"] is True
+    r = post("/api/puzzle/reveal", clues=clues).json()
+    assert r["solution"] is None and r["invalid"] is True

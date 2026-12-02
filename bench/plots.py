@@ -181,6 +181,9 @@ def _inversion_note(cells) -> str:
 def heatmap(rows, timeout_s, path, size=None):
     bt = [r for r in rows if r["solver"] == "backtracking"]
     sizes = sorted({r["size"] for r in bt})
+    if not sizes:
+        sys.exit("no backtracking rows in this CSV (was it produced with "
+                 "--configs sat?); the ablation heatmap needs backtracking runs")
     size = size or max(sizes)
     rs = [r for r in bt if r["size"] == size]
     fc_pr = [(True, True), (True, False), (False, True), (False, False)]

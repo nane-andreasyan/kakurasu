@@ -20,18 +20,18 @@ def test_both_solvers_agree_with_the_clues_on_every_corpus_puzzle():
             b = Board(n=n, rows=p.rows, cols=p.cols)
             bt = bt_solve(b, Options(), _off())
             st = sat_solve(b, _off(), probe=False)
-            assert bt.solution is not None and validate(b, bt.solution).solved
-            assert st.solution is not None and validate(b, st.solution).solved
+            assert bt.solution is not None and validate(b, bt.solution).solved, (n, p.seed_used)
+            assert st.solution is not None and validate(b, st.solution).solved, (n, p.seed_used)
 
 
 def test_corpus_puzzles_are_genuinely_unique_so_solvers_must_also_match():
     for n, puzzles in load_all().items():
         for p in puzzles:
             b = Board(n=n, rows=p.rows, cols=p.cols)
-            assert bt_solve(b, Options(), _off()).solution == p.solution
+            assert bt_solve(b, Options(), _off()).solution == p.solution, (n, p.seed_used)
             st = sat_solve(b, _off(), probe=True)
-            assert st.solution == p.solution
-            assert st.metrics["cells_forced_by_probing"] == n * n
+            assert st.solution == p.solution, (n, p.seed_used)
+            assert st.metrics["cells_forced_by_probing"] == n * n, (n, p.seed_used)
 
 
 def test_corpus_covers_the_required_sizes():
