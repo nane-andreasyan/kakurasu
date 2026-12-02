@@ -342,7 +342,7 @@ function initSolver() {
       satSummary(panels.sat, sat, puzzle.n);
       setTick(0);
       setMessage(msg, maxTotal
-        ? 'Ready. Press Play, or drag either scrubber.'
+        ? 'Ready. Press Play, or drag the longer run’s scrubber.'
         : 'Both runs finished, but neither recorded any steps to play.', 'good');
     } catch (e) {
       if (my === token) {
