@@ -62,16 +62,13 @@ bench/              benchmark harness and plots
 scripts/            corpus builder
 data/puzzles/       pre-built puzzles, sizes 4-15
 tests/              Python and JavaScript tests
-docs/               design spec and the four walkthroughs
 ```
 
-## Walkthroughs
+## Who owns what
 
-Each team member owns one module and one page that explains why it is built the way it is:
+Each team member owns one module:
 
-- [docs/walkthrough-csp.md](docs/walkthrough-csp.md): line-pattern domains, forced-cell bit tricks, the ablation
-- [docs/walkthrough-sat.md](docs/walkthrough-sat.md): the BDD encoding and the conflict-count question
-- [docs/walkthrough-gen.md](docs/walkthrough-gen.md): generation, difficulty, and the benchmark harness
-- [docs/walkthrough-ui.md](docs/walkthrough-ui.md): the dual-transport animation and the app
-
-The design spec is at `docs/superpowers/specs/2026-12-01-kakurasu-design.md`.
+- `kakurasu/patterns.py`, `kakurasu/backtracking.py`: line-pattern domains, forced-cell bit tricks, the ablation
+- `kakurasu/bdd.py`, `kakurasu/sat_solver.py`: the BDD encoding of the weighted sums
+- `kakurasu/generator.py`, `kakurasu/difficulty.py`, `bench/`: generation, difficulty rating, benchmark harness
+- `static/`: the dual-transport animation and the web app

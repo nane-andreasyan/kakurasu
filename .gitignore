@@ -7,3 +7,7 @@ __pycache__/
 results/*
 !results/.gitkeep
 .pytest_cache/
+
+# Kept local: design spec, plan and the per-member walkthroughs.
+# Deliberately not published to GitHub.
+docs/
