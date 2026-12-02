@@ -96,11 +96,18 @@
             puzzles this finishes the whole grid without a single guess.</span>
         </label>
         <label class="toggle">
-          <input type="checkbox" id="solver-opt-white_first" checked>
+          <!-- Off by default: measured as a net loss at every size on this
+               corpus (see the heuristic note below). Kept as a toggle because
+               the ablation needs it and the effect is worth demonstrating. -->
+          <input type="checkbox" id="solver-opt-white_first">
           <span class="toggle-name">White first</span>
           <span class="toggle-desc">When the search does have to guess, try leaving the
-            cell empty before trying it shaded. Most cells in a finished puzzle are empty,
-            so this guesses right more often.</span>
+            cell empty before trying it shaded. The idea is to guess the more common
+            answer first &mdash; but in these puzzles it is the wrong way round: solutions
+            are about two thirds shaded even on a 4&times;4, and 85% shaded from
+            13&times;13 up. So it usually guesses wrong, and the search grows &mdash;
+            typically 1.5 to 4 times as many steps as trying shaded first. Turn it off
+            and watch the step count fall.</span>
         </label>
         <label class="toggle">
           <input type="checkbox" id="solver-opt-fewest_first" checked>
