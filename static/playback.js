@@ -352,6 +352,18 @@ export function gapBefore(events, i) {
  * since. That gap is the whole point of the dual transport (spec 11.2) and
  * must not be normalised away.
  */
+/**
+ * The readout with the "stepped on its own" note applied, or not.
+ *
+ * A panel that has been moved by its own Step/scrubber is no longer on the
+ * shared clock and says so. But a panel with an empty trace has nothing to
+ * step through, and one stray click on its Step button used to leave it
+ * reading "no steps to play — stepped on its own". Nothing was stepped.
+ */
+export function panelStatusText(status, manual, total) {
+  return status.text + (manual && total ? ' — stepped on its own' : '');
+}
+
 export function panelStatus(tick, total, playing = false) {
   // A trace with no events was not "finished" — it was never recorded (the
   // untraced pass timed out, so the server skipped the traced one). Saying

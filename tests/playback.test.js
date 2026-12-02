@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   initialState, applyEvent, applyAll, stateAt, buildCheckpoints,
-  traceBanner, panelStatus, gapBefore, fmt,
+  traceBanner, panelStatus, panelStatusText, gapBefore, fmt,
 } from '../static/playback.js';
 
 /* ------------------------------------------------------------------ *
@@ -270,6 +270,19 @@ test('a trace with no events never claims to have finished', () => {
   for (const tick of [0, 1, 4118]) {
     assert.deepEqual(panelStatus(tick, 0), { step: 0, done: false, text: 'no steps to play' });
   }
+});
+
+test('an empty panel is never labelled "stepped on its own"', () => {
+  // Clicking Step on a panel whose trace is empty set `manual`, and the
+  // readout then said "no steps to play - stepped on its own". Nothing was
+  // stepped: there was nothing to step.
+  const empty = panelStatus(0, 0);
+  assert.equal(panelStatusText(empty, true, 0), 'no steps to play');
+  assert.equal(panelStatusText(empty, false, 0), 'no steps to play');
+  // A panel with a real trace still reports being off the shared clock.
+  const real = panelStatus(7, 51);
+  assert.equal(panelStatusText(real, true, 51), 'step 7 / 51 \u2014 stepped on its own');
+  assert.equal(panelStatusText(real, false, 51), 'step 7 / 51');
 });
 
 test('fmt groups thousands', () => {

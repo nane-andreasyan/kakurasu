@@ -11,7 +11,7 @@ import { api, setMessage } from './shared.js';
 import { initRules } from './rules.js';
 import {
   initialState, applyEvent, stateAt, buildCheckpoints,
-  traceBanner, gapBefore, panelStatus, fmt,
+  traceBanner, gapBefore, panelStatus, panelStatusText, fmt,
 } from './playback.js';
 
 /* ---------- tabs ---------- */
@@ -504,7 +504,7 @@ function initSolver() {
     // position and let it report a plain "done".
     const status = panelStatus(panel.manual ? panel.pos : tick, panel.total,
                                playing && !panel.manual);
-    panel.statusEl.textContent = status.text + (panel.manual ? ' — stepped on its own' : '');
+    panel.statusEl.textContent = panelStatusText(status, panel.manual, panel.total);
     panel.statusEl.classList.toggle('done', status.done && panel.total > 0);
     panel.scrub.value = String(panel.pos);
     if (panel.view) panel.view.update(blankView(st, (st.clues || puzzle.clues)));
@@ -631,9 +631,14 @@ function initSolver() {
 
   function btSummary(resp) {
     const m = resp.metrics;
-    const parts = [`Finished after ${fmt(m.nodes_explored)} cells tried, `
-      + `${fmt(m.backtracks)} guesses undone, and ${fmt(m.patterns_pruned)} ways of filling `
-      + 'a line ruled out.'];
+    // "Finished after ..." was printed even for a run that ran out of time,
+    // one clause before admitting the result is incomplete. A node is one
+    // value tried at a cell, so on a 64-cell board the count runs to millions
+    // and "cells tried" read as nonsense; say what is actually counted.
+    const verb = resp.timed_out ? 'Gave up after trying' : 'Finished after trying';
+    const parts = [`${verb} ${fmt(m.nodes_explored)} cell values, `
+      + `undoing ${fmt(m.backtracks)} guesses, and ruling out `
+      + `${fmt(m.patterns_pruned)} ways of filling a line.`];
     if (m.solved_by_propagation_alone) {
       parts.push('Narrowing alone settled every cell, so it never had to guess once.');
     }
