@@ -79,7 +79,12 @@ select, .btn {
 }
 .cell:hover:not(:disabled) { border-color: var(--accent); }
 /* Shaded = colour + the cell's weight printed inside + an inset frame */
-.cell.on { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--surface); }
+.cell.on { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--surface); position: relative; }
+/* The small corner digit: what this cell gives its COLUMN clue (its row no.) */
+.cell-colw {
+  position: absolute; right: 5px; bottom: 3px;
+  font-size: .62em; font-weight: 600; line-height: 1; opacity: .75;
+}
 .cell:disabled { cursor: default; }
 .clue {
   display: flex; flex-direction: column; align-items: center; justify-content: center;

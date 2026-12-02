@@ -117,10 +117,18 @@ export function renderGrid(container, n, state, handlers) {
         const on = !!st.grid[r][c];
         const b = cells[r][c];
         b.classList.toggle('on', on);
+        // A shaded cell is worth two different numbers: its column position
+        // (c+1) to its ROW clue, and its row position (r+1) to its COLUMN
+        // clue. Showing only the first invites reading it as the column
+        // contribution too, so print both -- big for the row, small for the
+        // column.
         b.textContent = on ? String(c + 1) : '';
+        if (on) b.append(el('span', 'cell-colw', String(r + 1)));
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
         b.setAttribute('aria-label',
-          `Row ${r + 1}, column ${c + 1}, ${on ? `shaded, worth ${c + 1}` : 'empty'}`);
+          `Row ${r + 1}, column ${c + 1}, ${on
+            ? `shaded, worth ${c + 1} to its row and ${r + 1} to its column`
+            : 'empty'}`);
         b.disabled = !!st.locked;
       }
       paintClue(rowClueEls[r], st.clues.rows[r], sums.rows[r], rowOk[r], `Row ${r + 1} target`);

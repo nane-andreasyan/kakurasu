@@ -89,13 +89,18 @@
         <button type="button" id="solver-step" class="btn">&#9197; Step</button>
         <button type="button" id="solver-restart" class="btn">&#8634; Restart</button>
         <label class="field">Speed
+          <!-- value = steps-per-second / STEP_RATE (40). Labelled in steps per
+               second because a bare multiplier says nothing about whether you
+               can actually read a step before the next one lands. -->
           <select id="solver-speed">
-            <option value="0.25">0.25&times;</option>
-            <option value="0.5">0.5&times;</option>
-            <option value="1" selected>1&times;</option>
-            <option value="2">2&times;</option>
-            <option value="4">4&times;</option>
-            <option value="8">8&times;</option>
+            <option value="0.025">1 step/s</option>
+            <option value="0.05">2 steps/s</option>
+            <option value="0.125" selected>5 steps/s</option>
+            <option value="0.25">10 steps/s</option>
+            <option value="0.5">20 steps/s</option>
+            <option value="1">40 steps/s</option>
+            <option value="4">160 steps/s</option>
+            <option value="16">640 steps/s</option>
           </select>
         </label>
         <span id="solver-tick" class="tick"></span>
