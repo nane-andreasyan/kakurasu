@@ -180,9 +180,25 @@ def puzzles():
     return {"sizes": sizes}
 
 
+class NoCacheStatic(StaticFiles):
+    """StaticFiles that always makes the browser revalidate.
+
+    Starlette sends an ETag and Last-Modified but no Cache-Control, and with
+    no Cache-Control a browser is free to apply *heuristic* freshness and
+    serve a cached copy without asking. That bit during development: edits to
+    app.js did not appear on reload. ``no-cache`` means "ask every time", not
+    "do not store", so the ETag still makes the answer a cheap 304.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 _static = Path(__file__).resolve().parent / "static"
 if _static.is_dir():  # Task 11 creates it; the API works without it
-    app.mount("/", StaticFiles(directory=_static, html=True), name="static")
+    app.mount("/", NoCacheStatic(directory=_static, html=True), name="static")
 
 
 if __name__ == "__main__":

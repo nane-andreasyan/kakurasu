@@ -163,3 +163,13 @@ def test_invalid_solver_output_is_withheld_and_flagged(monkeypatch):
     assert r["solution"] is None and r["invalid"] is True
     r = post("/api/puzzle/reveal", clues=clues).json()
     assert r["solution"] is None and r["invalid"] is True
+
+
+def test_static_files_must_be_revalidated_not_served_from_cache():
+    # Without Cache-Control a browser may apply heuristic freshness and serve a
+    # stale app.js after an edit, which is exactly what happened in use. The
+    # ETag must survive too, or revalidation stops being a cheap 304.
+    r = client.get("/app.js")
+    assert r.status_code == 200
+    assert r.headers.get("cache-control") == "no-cache"
+    assert r.headers.get("etag")
