@@ -46,7 +46,13 @@ def test_rows_are_appended_so_an_interrupted_run_keeps_its_work(tmp_path):
 
 def test_a_config_timing_out_everywhere_is_skipped_and_recorded(tmp_path):
     out = tmp_path / "raw.csv"
-    run_bench(sizes=[9, 10, 11], instances=2, timeout=0.05, configs="all", out=out)
+    # The timeout has to clear the configs this test asserts are NOT skipped by
+    # enough that a loaded machine cannot push them over it. Measured at idle on
+    # this suite's sizes: sat peaks at 56ms (n=9) and all-on at 47ms (n=9), so a
+    # 0.05 budget straddled both and this test failed intermittently under CPU
+    # contention. 0.5 leaves ~9x headroom; all-off still exceeds 5000ms at n=9,
+    # so it remains the canonical victim the assertions below depend on.
+    run_bench(sizes=[9, 10, 11], instances=2, timeout=0.5, configs="all", out=out)
     rows = _rows(out)
     skipped = [r for r in rows if r["skipped"] == "True"]
     assert skipped
