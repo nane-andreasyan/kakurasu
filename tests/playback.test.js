@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   initialState, applyEvent, applyAll, stateAt, buildCheckpoints,
-  traceBanner, panelStatus, panelStatusText, gapBefore, fmt,
+  traceBanner, panelStatus, panelStatusText, gapBefore, fmt, num,
 } from '../static/playback.js';
 
 /* ------------------------------------------------------------------ *
@@ -288,4 +288,14 @@ test('an empty panel is never labelled "stepped on its own"', () => {
 test('fmt groups thousands', () => {
   assert.equal(fmt(143902), '143,902');
   assert.equal(fmt(7), '7');
+});
+
+test('a missing metric renders as a dash, never "NaN"', () => {
+  // A dev server started before a metric existed answers without that key,
+  // and `undefined` used to reach the page as the literal "NaN".
+  assert.equal(fmt(undefined), '—');
+  assert.equal(fmt(null), '—');
+  assert.equal(fmt(NaN), '—');
+  assert.equal(fmt(0), '0');
+  assert.equal(fmt(1234), '1,234');
 });

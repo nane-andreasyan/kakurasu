@@ -320,7 +320,24 @@ export function stateAt(events, index, checkpoints, start = initialState()) {
 
 /* ---------- small pure helpers the panel renders ---------- */
 
-export const fmt = (n) => Number(n).toLocaleString('en-US');
+/**
+ * Thousands-grouped number, or an em dash when there is no number.
+ *
+ * A metric key the server does not send arrives as `undefined` and used to
+ * render as the literal "NaN" — which happened for real when a long-running
+ * dev server still had the pre-change module loaded and returned a metrics
+ * object missing the keys added since it booted. An em dash says "no value"
+ * without looking like arithmetic went wrong.
+ *
+ * `null` and `''` are treated as absent rather than as zero: `Number(null)`
+ * is 0 in JavaScript, which would turn an unknown metric into a confident
+ * "0". `traced_runtime_ms` is genuinely null whenever the traced pass was
+ * skipped, so this is not hypothetical.
+ */
+export const num = (v) => (v === null || v === '' ? NaN : Number(v));
+export const fmt = (n) => (Number.isFinite(num(n))
+  ? num(n).toLocaleString('en-US')
+  : '—');
 
 /**
  * "showing 20,000 of 143,902 steps", or null when there is nothing to say.

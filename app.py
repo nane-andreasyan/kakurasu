@@ -202,5 +202,17 @@ if _static.is_dir():  # Task 11 creates it; the API works without it
 
 
 if __name__ == "__main__":
+    import os
+
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+
+    # RELOAD defaults on because the alternative bites silently: a server
+    # started before an edit keeps the old module in memory and answers with
+    # the old shape, so the page renders a metric added since it booted as
+    # "NaN" with nothing on screen to say the process is stale. PORT is
+    # configurable because 8000 is a popular port and the failure when it is
+    # taken ("address already in use") says nothing about what to do next.
+    reload = os.environ.get("RELOAD", "1") != "0"
+    port = int(os.environ.get("PORT", "8000"))
+    uvicorn.run("app:app" if reload else app, host="127.0.0.1", port=port,
+                reload=reload)

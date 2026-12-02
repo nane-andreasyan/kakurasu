@@ -11,7 +11,7 @@ import { api, setMessage } from './shared.js';
 import { initRules } from './rules.js';
 import {
   initialState, applyEvent, stateAt, buildCheckpoints,
-  traceBanner, gapBefore, panelStatus, panelStatusText, fmt,
+  traceBanner, gapBefore, panelStatus, panelStatusText, fmt, num,
 } from './playback.js';
 
 /* ---------- tabs ---------- */
@@ -583,7 +583,11 @@ function initSolver() {
     `${BACKEND_NAMES[b] || b}, an off-the-shelf SAT solver we hand the formula to`;
 
   const ms = (x) => (x == null ? '—' : `${Number(x).toFixed(1)} ms`);
-  const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '—');
+  // Em dash rather than "NaN%" when either side is missing or the denominator
+  // is zero — see fmt() in playback.js for how a missing key gets here.
+  const pct = (a, b) => (Number.isFinite(num(a)) && Number.isFinite(num(b)) && num(b)
+    ? `${((100 * num(a)) / num(b)).toFixed(1)}%`
+    : '—');
 
   function fillMetrics(bt, sat) {
     // Row names are fixed by spec section 9; the gloss under each one is what

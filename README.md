@@ -16,6 +16,8 @@ python3 -m venv .venv
 
 Then open <http://localhost:8000>. (Inside an already-activated environment this is just `pip install -r requirements.txt` then `python app.py`.)
 
+The server reloads itself when you edit the code. Set `PORT=8001` if 8000 is taken, or `RELOAD=0` to turn reloading off.
+
 `python-sat` is pinned exactly (`python-sat==1.9.dev25`) because it is a pre-release version and pip skips pre-releases under a loose specifier. If you loosen the pin, pip may install an older release that behaves differently.
 
 ## Tests
