@@ -165,8 +165,24 @@ def _metrics(
     remaining=0,
     solved_by_propagation=False,
     percent_presearch=0.0,
+    conflicts=0,
+    presearch_ms=0.0,
 ):
-    """The eight metric keys every result carries, on every path.
+    """The ten metric keys every result carries, on every path.
+
+    ``conflicts`` counts the branches that broke a clue outright — the guess
+    was made, a line was left with no shading that fits, and the branch died
+    there. It is NOT ``backtracks``, which increments after every value tried
+    and so is within the solution depth of ``nodes_explored``: on an 8x8
+    timeout those two read 10,005,000 and 10,004,946. As a share of nodes,
+    ``backtracks`` pins to 100% on exactly the hard instances where you want
+    signal, which is why the metrics table needed a real conflict count to
+    put a percentage against SAT's conflicts-per-decision.
+
+    ``presearch_ms`` is the time in the pre-search propagation pass alone, so
+    the table can compare the share of each solver's own runtime spent on
+    inference before any search — against SAT's encoding time. The old row
+    compared a percentage of *cells* with a percentage of *milliseconds*.
 
     ``forced`` and ``pruned`` are both *cumulative work* counters, not net
     counts of the final state: ``forced`` counts cells propagation decided
@@ -189,6 +205,8 @@ def _metrics(
         "runtime_ms": (time.perf_counter() - start) * 1000.0,
         "solved_by_propagation_alone": solved_by_propagation,
         "percent_determined_presearch": percent_presearch,
+        "conflicts": conflicts,
+        "presearch_ms": presearch_ms,
     }
 
 
@@ -222,6 +240,7 @@ def solve(
     assigned = 0
     nodes = 0
     backtracks = 0
+    conflicts = 0
     forced_total = 0
     pruned_total = 0
     deadline = None if timeout_s is None else start + timeout_s
@@ -491,13 +510,19 @@ def solve(
     presearch_forced = 0
     presearch_bad = None
     timed_out = False
+    presearch_ms = 0.0
     if propagating:
         # Inside its own timeout guard: on a large board one fixpoint pass can
         # outlast a short deadline all by itself.
+        _t0 = time.perf_counter()
         try:
             presearch_forced, presearch_bad = _propagate()
         except _Timeout:
             timed_out = True
+        # Timed on both paths: a pass that ran out of time still consumed the
+        # time, and reporting 0 there would flatter the configuration most
+        # likely to be slow.
+        presearch_ms = (time.perf_counter() - _t0) * 1000.0
     # Snapshot now: the domains keep changing once the search starts.
     remaining_after_presearch = _remaining(row_domains, col_domains)
 
@@ -529,7 +554,7 @@ def solve(
         )
 
     def _search() -> bool:
-        nonlocal nodes, backtracks
+        nonlocal nodes, backtracks, conflicts
         if assigned == n * n:
             return True
         r, c = _select()
@@ -573,9 +598,14 @@ def solve(
             if bad is None:
                 if _search():
                     return True
-            elif tracing:
-                emit("conflict", {"row": r + 1, "col": c + 1, "value": value},
-                     _conflict_explain(bad, r, c, value))
+            else:
+                # Counted whether or not we are tracing: the trace caps at
+                # 20,000 events, so counting `conflict` events after the fact
+                # silently plateaus on exactly the long runs worth measuring.
+                conflicts += 1
+                if tracing:
+                    emit("conflict", {"row": r + 1, "col": c + 1, "value": value},
+                         _conflict_explain(bad, r, c, value))
             _undo_to(mark)
             backtracks += 1
             if tracing:
@@ -648,6 +678,8 @@ def solve(
         # A 0x0 board is vacuously solved; it was not propagation that did it.
         solved_by_propagation=bool(propagating and solved and n and presearch_forced == n * n),
         percent_presearch=(100.0 * presearch_forced / (n * n)) if n else 0.0,
+        conflicts=conflicts,
+        presearch_ms=presearch_ms,
     )
     return SolveResult(
         solution=[row[:] for row in grid] if solved else None,

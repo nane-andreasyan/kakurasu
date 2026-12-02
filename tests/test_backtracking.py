@@ -18,6 +18,7 @@ METRIC_KEYS = {
     "nodes_explored", "backtracks", "cells_forced_by_propagation",
     "patterns_pruned", "patterns_remaining_after_presearch", "runtime_ms",
     "solved_by_propagation_alone", "percent_determined_presearch",
+    "conflicts", "presearch_ms",
 }
 
 
@@ -381,3 +382,42 @@ def test_domains_ready_reports_sizes_taken_from_the_clues_alone():
     expected = sum(len(patterns_for(b.n, c)) for c in list(b.rows) + list(b.cols))
     e = _only(solve(b, ALL_ON, TraceRecorder(enabled=True)).trace.events, "domains_ready")
     assert e.payload["total"] == expected
+
+
+def test_conflicts_counts_broken_clues_not_every_undo():
+    """`backtracks` increments after every value tried, so it sits within the
+    solution depth of `nodes_explored` and its share of nodes pins to ~100% on
+    hard boards -- useless as the percentage the metrics table shows against
+    SAT's conflicts-per-decision. `conflicts` counts only branches that broke
+    a clue, so it must be strictly smaller on a board that actually searches.
+    """
+    b = compute_clues([[(i * 7 + j) % 2 for j in range(9)] for i in range(9)])
+    m = solve(b, Options(forward_check=True, propagate=False,
+                         white_first=True, fewest_first=True),
+              TraceRecorder(enabled=False), timeout_s=10).metrics
+    assert m["nodes_explored"] > 0, "need a board that branches"
+    assert 0 < m["conflicts"] < m["backtracks"] <= m["nodes_explored"]
+
+
+def test_conflicts_are_counted_with_tracing_off_and_survive_the_trace_cap():
+    """Counting `conflict` events after the fact silently plateaus once the
+    20,000-event cap evicts the middle of the trace, which is exactly the run
+    worth measuring. The metric must come from the counter, not the trace, so
+    it has to agree whether or not tracing is on."""
+    b = compute_clues([[(i * 7 + j) % 2 for j in range(9)] for i in range(9)])
+    o = Options(forward_check=True, propagate=False, white_first=True, fewest_first=True)
+    on = solve(b, o, TraceRecorder(enabled=True), timeout_s=10).metrics
+    off = solve(b, o, TraceRecorder(enabled=False), timeout_s=10).metrics
+    assert on["conflicts"] == off["conflicts"] > 0
+
+
+def test_presearch_ms_is_part_of_runtime_and_zero_without_propagation():
+    """The metrics table shows it as a share of this solver's own runtime, so
+    it can never exceed it, and a configuration with no pre-search pass has to
+    report 0 rather than an unset key."""
+    b = compute_clues([[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]])
+    with_prop = solve(b, Options(propagate=True), TraceRecorder(enabled=False)).metrics
+    assert with_prop["presearch_ms"] > 0
+    assert with_prop["presearch_ms"] <= with_prop["runtime_ms"]
+    no_prop = solve(b, OFF, TraceRecorder(enabled=False)).metrics
+    assert no_prop["presearch_ms"] == 0.0

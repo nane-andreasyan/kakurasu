@@ -42,7 +42,7 @@ FIELDS = [
     "run_id", "timeout_s", "solver", "size", "instance", "seed_used", "difficulty",
     *TOGGLES, "duplicate_of",
     "solved", "timed_out", "skipped", "repeats", "runtime_ms",
-    "nodes", "backtracks", "cells_forced", "patterns_pruned",
+    "nodes", "backtracks", "cells_forced", "patterns_pruned", "presearch_ms",
     "solved_by_propagation_alone",
     "conflicts", "decisions", "propagations", "n_vars", "n_clauses",
     "encode_ms", "solve_ms", "probe_ms", "backend",
@@ -98,9 +98,15 @@ def _row(solver, opts, puzzle, idx, timeout, repeats, run_id) -> dict:
     if opts:
         row.update(opts, duplicate_of=duplicate_of(opts))
     if solver == "backtracking":
+        # `conflicts` is shared with the SAT rows on purpose: both count a
+        # choice that turned out to be wrong, and the metrics table shows them
+        # against each other as a share of the choices each solver made. Note
+        # it is NOT `backtracks`, which increments after every value tried.
         row.update(nodes=m["nodes_explored"], backtracks=m["backtracks"],
+                   conflicts=m["conflicts"],
                    cells_forced=m["cells_forced_by_propagation"],
                    patterns_pruned=m["patterns_pruned"],
+                   presearch_ms=round(m["presearch_ms"], 4),
                    solved_by_propagation_alone=m["solved_by_propagation_alone"])
     else:
         row.update(conflicts=m["conflicts"], decisions=m["decisions"],

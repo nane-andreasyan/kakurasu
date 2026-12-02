@@ -594,20 +594,22 @@ function initSolver() {
         `${ms(sat.encode_ms)} writing the puzzle out as logic `
         + `+ ${ms(sat.solve_ms)} solving it `
         + `+ ${ms(sat.probe_ms)} checking each cell = ${ms(sat.runtime_ms)}`],
-      ['Conflicts', 'How often it hit a dead end and had to recover.',
-        `${fmt(bt.backtracks)} guesses undone`,
-        `${fmt(sat.conflicts)} contradictions reached — each one becomes a new rule that `
-        + 'stops it happening again (counted before the cell-by-cell check)'],
-      ['Propagations', 'Values worked out for certain, without guessing.',
+      ['Conflicts', 'How often a choice turned out to be wrong. Same question '
+        + 'of both, as a share of the choices each one made.',
+        `${fmt(bt.conflicts)} guesses broke a clue outright — `
+        + `${pct(bt.conflicts, bt.nodes_explored)} of every guess it tried`,
+        `${fmt(sat.conflicts)} contradictions reached — `
+        + `${pct(sat.conflicts, sat.decisions)} of every decision it made. Each one `
+        + 'becomes a new rule that stops it happening again'],
+      ['Work before search', 'How much of its own time each spent reasoning '
+        + 'before the first guess.',
+        `${pct(bt.presearch_ms, bt.runtime_ms)} of its time narrowing the lines`,
+        `${pct(sat.encode_ms, sat.runtime_ms)} of its time writing the puzzle out as logic`],
+      ['Propagations', 'Each approach’s own measure of inference. Read these '
+        + 'for scale, not side by side: one counts cells, the other counts '
+        + 'true/false values, so the two numbers are not the same kind of thing.',
         `${fmt(bt.cells_forced_by_propagation)} cells settled by narrowing alone`,
         `${fmt(sat.propagations)} values forced because only one option was left`],
-      ['Problem size', 'How big the thing being searched actually is.',
-        `${fmt(bt.patterns_remaining_after_presearch)} ways of filling a line still possible `
-        + 'after the first narrowing pass',
-        `${fmt(sat.n_vars)} true/false variables and ${fmt(sat.n_clauses)} rules`],
-      ['Work before search', 'How much was settled before any guessing began.',
-        `${bt.percent_determined_presearch.toFixed(1)}% of cells already decided`,
-        `${pct(sat.encode_ms, sat.runtime_ms)} of the time went on writing the puzzle out`],
     ];
     metricsBody.textContent = '';
     for (const [name, gloss, a, b] of rows) {
