@@ -74,10 +74,41 @@
 
       <fieldset class="toggles">
         <legend>Backtracking heuristics</legend>
-        <label><input type="checkbox" id="solver-opt-forward_check" checked> Forward-check</label>
-        <label><input type="checkbox" id="solver-opt-propagate" checked> Propagate</label>
-        <label><input type="checkbox" id="solver-opt-white_first" checked> White first</label>
-        <label><input type="checkbox" id="solver-opt-fewest_first" checked> Fewest first</label>
+        <p class="toggles-intro">
+          Four shortcuts the search can use. Each switches off independently, so you can
+          see what it is worth. Turn all four off and you get the plain brute-force
+          search that everything else is measured against.
+        </p>
+        <label class="toggle">
+          <input type="checkbox" id="solver-opt-forward_check" checked>
+          <span class="toggle-name">Forward-check</span>
+          <span class="toggle-desc">The moment a cell is decided, throw away every way of
+            filling its row and its column that disagrees with it. If a line runs out of
+            ways to be filled, the guess was wrong — so the search finds out immediately
+            instead of rows later.</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="solver-opt-propagate" checked>
+          <span class="toggle-name">Propagate</span>
+          <span class="toggle-desc">Keep repeating that throwing-away until nothing more
+            changes. Whenever every surviving way of filling a line agrees that some cell
+            is shaded — or agrees it is empty — fill that cell in and start again. On easy
+            puzzles this finishes the whole grid without a single guess.</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="solver-opt-white_first" checked>
+          <span class="toggle-name">White first</span>
+          <span class="toggle-desc">When the search does have to guess, try leaving the
+            cell empty before trying it shaded. Most cells in a finished puzzle are empty,
+            so this guesses right more often.</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="solver-opt-fewest_first" checked>
+          <span class="toggle-name">Fewest first</span>
+          <span class="toggle-desc">Guess inside whichever line has the fewest ways left
+            to be filled, instead of just working top-to-bottom. The fewer the options,
+            the sooner a wrong guess shows up and the less there is to undo.</span>
+        </label>
         <p class="hint" id="solver-toggle-note"></p>
       </fieldset>
 
@@ -88,6 +119,7 @@
         <button type="button" id="solver-play" class="btn primary">&#9654; Play</button>
         <button type="button" id="solver-step" class="btn">&#9197; Step</button>
         <button type="button" id="solver-restart" class="btn">&#8634; Restart</button>
+        <button type="button" id="solver-skip" class="btn">&#9193; Skip to end</button>
         <label class="field">Speed
           <!-- value = steps-per-second / STEP_RATE (40). Labelled in steps per
                second because a bare multiplier says nothing about whether you
@@ -115,6 +147,8 @@
           </p>
           <div class="transport-row">
             <span id="solver-bt-status" class="step-count"></span>
+            <button type="button" id="solver-bt-step" class="btn btn-small"
+                    title="Advance only this panel">&#9197; Step this</button>
             <input type="range" id="solver-bt-scrub" min="0" max="0" value="0" step="1"
                    aria-label="Backtracking step">
           </div>
@@ -135,6 +169,8 @@
           </p>
           <div class="transport-row">
             <span id="solver-sat-status" class="step-count"></span>
+            <button type="button" id="solver-sat-step" class="btn btn-small"
+                    title="Advance only this panel">&#9197; Step this</button>
             <input type="range" id="solver-sat-scrub" min="0" max="0" value="0" step="1"
                    aria-label="SAT step">
           </div>
@@ -151,17 +187,22 @@
         <span class="key key-on">3</span> shaded, printed with its weight,
         <span class="key key-forced"></span> forced (&#9650; corner mark).
         The current step is outlined and named in the sentence under each grid.
-        Both panels share one clock; a scrubber is locked when its run is shorter than
-        the other, because dragging it would rewind the longer run. Drag the longer
-        one, or use Step and Restart.
+        Play, Restart and Skip drive both panels off one shared clock, so you can see how
+        much further backtracking still has to go after SAT has finished. Each panel also
+        has its own scrubber and its own &#9197;&nbsp;Step this, which move that panel
+        alone — useful because SAT's run is far shorter. A panel moved on its own says so;
+        Play or Restart puts both back on the shared clock.
       </p>
 
       <table class="metrics" id="solver-metrics">
         <caption>
-          Five metrics on the identical instance. <strong>Timings come from a separate
-          untraced run</strong>: building the step-by-step events happens inside the search
-          loop, so a traced run cannot give a clean measurement. The animation's cost never
-          appears here.
+          Five measurements of the very same puzzle, so the two approaches are compared on
+          identical work. <strong>The times come from a second run that was not
+          recorded</strong>: writing down every step costs time, so timing a recorded run
+          would make both approaches look slower than they are. The cost of recording the
+          animation never appears here. <strong>The numbers stay hidden until the animation
+          reaches the end</strong>, so watching it is not spoiled by the result — press
+          &#9193;&nbsp;Skip to end if you want them straight away.
         </caption>
         <thead>
           <tr><th scope="col">Metric</th><th scope="col">Backtracking</th><th scope="col">SAT</th></tr>

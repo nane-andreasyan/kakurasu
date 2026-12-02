@@ -200,6 +200,7 @@ function initSolver() {
   const playBtn = $('solver-play'), stepBtn = $('solver-step'), restartBtn = $('solver-restart');
   const speedSel = $('solver-speed'), runBtn = $('solver-run'), newBtn = $('solver-new');
   const noteEl = $('solver-toggle-note'), metricsBody = $('solver-metrics-body');
+  const skipBtn = $('solver-skip');
 
   let fillDifficulties = () => {};
   let puzzle = null;       // { n, clues, difficulty, ... }
@@ -209,6 +210,12 @@ function initSolver() {
   let playing = false;
   let raf = null, lastFrame = null, carry = 0;
   let forwardCheckPref = true;   // remembered while `propagate` greys it out
+  // The finished run's numbers, held back until the clock reaches the end.
+  // Both the metrics table and each panel's summary describe the COMPLETED
+  // search, so showing them at step 0 both spoils the comparison and reads as
+  // a bug ("0 nodes explored" while you are still stepping).
+  let pending = null;
+  let metricsShown = false;
 
   const panels = { bt: makePanel('bt'), sat: makePanel('sat') };
 
@@ -229,6 +236,14 @@ function initSolver() {
       state: initialState(),
       index: -1,            // index of the last applied event
       placeholder: 'Not run yet.',   // shown when the step has no explain
+      // This panel's own position, and whether it was moved by hand. Spec 11.2
+      // gives each panel its own counter and scrubber driven by one shared
+      // Play; stepping a panel on its own detaches it from that shared clock
+      // until the next shared control is used.
+      pos: 0,
+      manual: false,
+      shown: false,         // is this run's summary currently revealed?
+      stepBtn: $(`solver-${key}-step`),
     };
   }
 
@@ -246,10 +261,10 @@ function initSolver() {
       fc.checked = forwardCheckPref;
     }
     noteEl.textContent = prop.checked
-      ? 'Forward-check is greyed out because propagation is on: propagation works over the '
-        + 'filtered pattern domains, so it already does forward-checking’s filtering '
-        + '(spec §6.4). The two together are the same search as propagation alone, which '
-        + 'makes four of the sixteen ablation cells identical by construction.'
+      ? 'Forward-check is greyed out because Propagate is on, and Propagate already does '
+        + 'everything Forward-check does before going further. Ticking both gives exactly '
+        + 'the same search as Propagate alone — which is why four of the sixteen on/off '
+        + 'combinations in the experiment are duplicates of another four.'
       : '';
   }
 
@@ -259,7 +274,8 @@ function initSolver() {
   /* ----- loading a puzzle ----- */
 
   const busy = (b) =>
-    [runBtn, newBtn, sizeSel, diffSel, playBtn, stepBtn, restartBtn]
+    [runBtn, newBtn, sizeSel, diffSel, playBtn, stepBtn, restartBtn, skipBtn,
+      ...Object.values(panels).map((p) => p.stepBtn)]
       .forEach((x) => { x.disabled = b; });
 
   async function newPuzzle() {
@@ -290,7 +306,9 @@ function initSolver() {
 
   /** Drop the last run: boards, summaries, metrics table and the shared clock. */
   function clearRun() {
-    for (const panel of Object.values(panels)) resetPanel(panel, puzzle);
+    pending = null;          // before setTick, or it would reveal a dead run
+    metricsShown = false;
+    for (const panel of Object.values(panels)) { resetPanel(panel, puzzle); panel.shown = false; }
     metricsBody.textContent = '';
     maxTotal = 0;            // or the clock would keep the last run's length
     setTick(0);
@@ -337,12 +355,11 @@ function initSolver() {
       loadTrace(panels.bt, bt);
       loadTrace(panels.sat, sat);
       maxTotal = Math.max(panels.bt.total, panels.sat.total);
-      fillMetrics(bt.metrics, sat.metrics);
-      panels.bt.summaryEl.textContent = btSummary(bt);
-      satSummary(panels.sat, sat, puzzle.n);
-      setTick(0);
+      pending = { bt, sat, n: puzzle.n };
+      holdResults();
+      setTick(0);   // with no events to play this reaches the end at once
       setMessage(msg, maxTotal
-        ? 'Ready. Press Play, or drag the longer run’s scrubber.'
+        ? 'Ready. Press Play, or step either panel on its own.'
         : 'Both runs finished, but neither recorded any steps to play.', 'good');
     } catch (e) {
       if (my === token) {
@@ -364,6 +381,8 @@ function initSolver() {
     panel.index = -1;
     panel.scrub.max = String(panel.total);
     panel.scrub.value = '0';
+    panel.pos = 0;
+    panel.manual = false;
     panel.placeholder = panel.total ? 'At the start: nothing has been decided yet.' : '';
     // Hazard: a trace legitimately carries no events at all (the untraced pass
     // timed out, so the server skipped the traced one). Say so plainly rather
@@ -392,26 +411,102 @@ function initSolver() {
     panel.index = target;
   }
 
+  /** Move the shared clock. Re-attaches every panel to it. */
   function setTick(value) {
     tick = Math.max(0, Math.min(maxTotal, Math.round(value)));
     for (const panel of Object.values(panels)) {
-      seek(panel, tick);
+      panel.manual = false;
+      panel.pos = Math.min(tick, panel.total);
+      seek(panel, panel.pos);
       render(panel);
     }
     tickEl.textContent = maxTotal ? `clock ${fmt(tick)} / ${fmt(maxTotal)}` : '';
     if (tick >= maxTotal) pause();
+    syncResults();
+  }
+
+  /**
+   * Move one panel on its own, leaving the other where it is. The shared clock
+   * is untouched, so pressing Play or Restart pulls both panels back onto it.
+   */
+  function setPanelPos(panel, value) {
+    pause();
+    panel.manual = true;
+    panel.pos = Math.max(0, Math.min(panel.total, Math.round(value)));
+    seek(panel, panel.pos);
+    render(panel);
+    syncResults();
+  }
+
+  /**
+   * Show a finished run's totals only once the clock has actually reached that
+   * run's end, and hide them again if it is scrubbed back. Each panel is
+   * judged on its own length, so the shorter run reports as soon as it is
+   * done rather than waiting for the longer one.
+   */
+  function syncResults() {
+    if (!pending) return;
+    for (const key of ['bt', 'sat']) {
+      const panel = panels[key];
+      // A panel with no recorded steps has nothing to play, so it reports at
+      // once rather than waiting on the other panel's clock.
+      const done = panel.total === 0 || panel.pos >= panel.total;
+      if (done === panel.shown) continue;
+      panel.shown = done;
+      if (!done) {
+        panel.summaryEl.textContent = 'Totals appear once this run reaches its last step.';
+        panel.summaryEl.classList.remove('bad');
+      } else if (key === 'bt') {
+        panel.summaryEl.textContent = btSummary(pending.bt);
+      } else {
+        satSummary(panel, pending.sat, pending.n);
+      }
+    }
+    // The table compares both runs, so it waits for both to have finished —
+    // however they got there, shared clock or stepped one at a time.
+    const done = Object.values(panels).every((p) => p.shown);
+    if (done !== metricsShown) {
+      metricsShown = done;
+      if (done) fillMetrics(pending.bt.metrics, pending.sat.metrics);
+      else holdMetrics();
+    }
+  }
+
+  /** The metrics table before the animation has finished. */
+  function holdMetrics() {
+    metricsBody.textContent = '';
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3;
+    td.className = 'held';
+    td.textContent = 'Hidden until both runs reach their end. Press Play, step a panel '
+      + 'on its own, or press ⏩ Skip to end.';
+    tr.append(td);
+    metricsBody.append(tr);
+  }
+
+  /** Put every panel and the table back into the "not finished yet" state. */
+  function holdResults() {
+    metricsShown = false;
+    for (const panel of Object.values(panels)) panel.shown = false;
+    holdMetrics();
+    for (const panel of Object.values(panels)) {
+      panel.summaryEl.textContent = 'Totals appear once this run reaches its last step.';
+      panel.summaryEl.classList.remove('bad');
+    }
   }
 
   function render(panel) {
     const st = panel.state;
-    const status = panelStatus(tick, panel.total, playing);
-    panel.statusEl.textContent = status.text;
+    // While the panel follows the shared clock, pass that clock in so a short
+    // run can report how far ahead it finished (spec 11.2). Once it has been
+    // stepped on its own that comparison is meaningless, so pass its own
+    // position and let it report a plain "done".
+    const status = panelStatus(panel.manual ? panel.pos : tick, panel.total,
+                               playing && !panel.manual);
+    panel.statusEl.textContent = status.text + (panel.manual ? ' — stepped on its own' : '');
     panel.statusEl.classList.toggle('done', status.done && panel.total > 0);
-    panel.scrub.value = String(status.step);
-    // Scrubbers drive the one shared clock, so a panel shorter than the longest
-    // run cannot be dragged without rewinding the longer one. It still shows
-    // its own step (spec 11.2).
-    panel.scrub.disabled = panel.total < maxTotal;
+    panel.scrub.value = String(panel.pos);
     if (panel.view) panel.view.update(blankView(st, (st.clues || puzzle.clues)));
     decorate(panel);
     const gap = gapBefore(panel.events, panel.index);
@@ -480,34 +575,50 @@ function initSolver() {
 
   /* ----- metrics (spec 9) ----- */
 
+  // PySAT names its backends after the library and version (e.g. "Cadical153").
+  // That tells a reader nothing, so show the solver's ordinary name and say
+  // what it is.
+  const BACKEND_NAMES = { Cadical153: 'CaDiCaL', Glucose42: 'Glucose', Minisat22: 'MiniSat' };
+  const backendName = (b) =>
+    `${BACKEND_NAMES[b] || b}, an off-the-shelf SAT solver we hand the formula to`;
+
   const ms = (x) => (x == null ? '—' : `${Number(x).toFixed(1)} ms`);
   const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '—');
 
   function fillMetrics(bt, sat) {
+    // Row names are fixed by spec section 9; the gloss under each one is what
+    // makes them readable by someone who has not read the spec.
     const rows = [
-      ['Runtime',
-        `${ms(bt.runtime_ms)} of search`,
-        `encode ${ms(sat.encode_ms)} + solve ${ms(sat.solve_ms)} + probe ${ms(sat.probe_ms)} `
-        + `= ${ms(sat.runtime_ms)}`],
-      ['Conflicts',
-        `${fmt(bt.backtracks)} backtracks`,
-        `${fmt(sat.conflicts)} conflicts, snapshotted before probing`],
-      ['Propagations',
-        `${fmt(bt.cells_forced_by_propagation)} cells forced by the propagation fixpoint`,
-        `${fmt(sat.propagations)} unit propagations`],
-      ['Problem size',
-        `${fmt(bt.patterns_remaining_after_presearch)} line patterns left after pre-search`,
-        `${fmt(sat.n_vars)} variables, ${fmt(sat.n_clauses)} clauses`],
-      ['Work before search',
-        `${bt.percent_determined_presearch.toFixed(1)}% of cells determined before branching`,
-        `${pct(sat.encode_ms, sat.runtime_ms)} of the time spent encoding`],
+      ['Runtime', 'How long each approach took.',
+        `${ms(bt.runtime_ms)} searching`,
+        `${ms(sat.encode_ms)} writing the puzzle out as logic `
+        + `+ ${ms(sat.solve_ms)} solving it `
+        + `+ ${ms(sat.probe_ms)} checking each cell = ${ms(sat.runtime_ms)}`],
+      ['Conflicts', 'How often it hit a dead end and had to recover.',
+        `${fmt(bt.backtracks)} guesses undone`,
+        `${fmt(sat.conflicts)} contradictions reached — each one becomes a new rule that `
+        + 'stops it happening again (counted before the cell-by-cell check)'],
+      ['Propagations', 'Values worked out for certain, without guessing.',
+        `${fmt(bt.cells_forced_by_propagation)} cells settled by narrowing alone`,
+        `${fmt(sat.propagations)} values forced because only one option was left`],
+      ['Problem size', 'How big the thing being searched actually is.',
+        `${fmt(bt.patterns_remaining_after_presearch)} ways of filling a line still possible `
+        + 'after the first narrowing pass',
+        `${fmt(sat.n_vars)} true/false variables and ${fmt(sat.n_clauses)} rules`],
+      ['Work before search', 'How much was settled before any guessing began.',
+        `${bt.percent_determined_presearch.toFixed(1)}% of cells already decided`,
+        `${pct(sat.encode_ms, sat.runtime_ms)} of the time went on writing the puzzle out`],
     ];
     metricsBody.textContent = '';
-    for (const [name, a, b] of rows) {
+    for (const [name, gloss, a, b] of rows) {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
       th.textContent = name;
+      const g = document.createElement('span');
+      g.className = 'metric-gloss';
+      g.textContent = gloss;
+      th.append(g);
       tr.append(th);
       for (const text of [a, b]) {
         const td = document.createElement('td');
@@ -520,10 +631,11 @@ function initSolver() {
 
   function btSummary(resp) {
     const m = resp.metrics;
-    const parts = [`${fmt(m.nodes_explored)} nodes explored, ${fmt(m.backtracks)} backtracks, `
-      + `${fmt(m.patterns_pruned)} pattern removals.`];
+    const parts = [`Finished after ${fmt(m.nodes_explored)} cells tried, `
+      + `${fmt(m.backtracks)} guesses undone, and ${fmt(m.patterns_pruned)} ways of filling `
+      + 'a line ruled out.'];
     if (m.solved_by_propagation_alone) {
-      parts.push('Propagation alone settled every cell, so the search never branched at all.');
+      parts.push('Narrowing alone settled every cell, so it never had to guess once.');
     }
     if (resp.invalid) {
       parts.push('⚠ INVALID: the solver returned a grid that does not satisfy the clues, so '
@@ -536,12 +648,13 @@ function initSolver() {
   function satSummary(panel, resp, n) {
     const m = resp.metrics;
     const free = n * n - m.cells_forced_by_probing;
-    let text = `${m.backend}: ${fmt(m.cells_forced_by_probing)} of ${fmt(n * n)} cells are `
-      + `forced by the formula. ${fmt(m.conflicts)} conflicts, ${fmt(m.decisions)} decisions.`;
+    let text = `Solved by ${backendName(m.backend)}. ${fmt(m.cells_forced_by_probing)} of `
+      + `${fmt(n * n)} cells are pinned down by the logic alone. Along the way it hit `
+      + `${fmt(m.conflicts)} dead ends and made ${fmt(m.decisions)} guesses.`;
     if (m.conflicts === 0 && m.decisions === 0) {
-      text += ' This instance needed no search at all. That is a '
-        + 'property of this small puzzle, not of the approach: at 6×6 the median is 57 '
-        + 'conflicts and at 9×9 it is 570.';
+      text += ' This one needed no guessing at all — that is this small puzzle being easy, '
+        + 'not the approach being magic: a typical 6×6 takes 57 dead ends and a typical '
+        + '9×9 takes 570.';
     }
     // Spec 7.3: on a unique puzzle every cell is forced. A free cell is a real
     // defect and the UI must say so loudly rather than quietly showing n^2-1.
@@ -575,11 +688,13 @@ function initSolver() {
   playBtn.addEventListener('click', () => (playing ? pause() : play()));
   stepBtn.addEventListener('click', () => { pause(); setTick(tick + 1); });
   restartBtn.addEventListener('click', () => { pause(); setTick(0); });
+  skipBtn.addEventListener('click', () => { pause(); setTick(maxTotal); });
   speedSel.addEventListener('change', () => { carry = 0; lastFrame = null; });
   for (const panel of Object.values(panels)) {
-    // Each scrubber drives the one shared clock: that is what keeps the two
-    // panels on the same timeline while their counters stay independent.
-    panel.scrub.addEventListener('input', () => { pause(); setTick(Number(panel.scrub.value)); });
+    // Each scrubber and Step moves only its own panel (spec 11.2). The shared
+    // Play / Restart / Skip put both back on one clock.
+    panel.scrub.addEventListener('input', () => setPanelPos(panel, Number(panel.scrub.value)));
+    panel.stepBtn.addEventListener('click', () => setPanelPos(panel, panel.pos + 1));
   }
 
   syncToggles();
