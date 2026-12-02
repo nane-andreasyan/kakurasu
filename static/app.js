@@ -191,13 +191,6 @@ function initPlay() {
 const STEP_RATE = 40;
 const CHECKPOINT = 500;          // spec 11.2: replay from the last checkpoint
 const SOLVE_TIMEOUT_S = 10;      // spec 10, per pass
-// Above this size the two boards stack instead of sitting side by side.
-// Side by side, each board gets half the page, so a 15x15 cell lands at about
-// 26px and its two-digit weight and three-digit clue sum are barely legible.
-// Stacked, each board gets the whole width and the cells reach the same 52px
-// Play mode uses. Below this the boards fit side by side comfortably, and
-// seeing both at once is the point of the mode, so the split stays.
-const STACK_FROM = 13;
 const TOGGLES = ['forward_check', 'propagate', 'white_first', 'fewest_first'];
 const ROLES = ['select', 'assign', 'prune', 'forced', 'conflict', 'backtrack', 'encode', 'probe'];
 
@@ -207,7 +200,7 @@ function initSolver() {
   const playBtn = $('solver-play'), stepBtn = $('solver-step'), restartBtn = $('solver-restart');
   const speedSel = $('solver-speed'), runBtn = $('solver-run'), newBtn = $('solver-new');
   const noteEl = $('solver-toggle-note'), metricsBody = $('solver-metrics-body');
-  const skipBtn = $('solver-skip'), dual = $('solver-dual');
+  const skipBtn = $('solver-skip');
 
   let fillDifficulties = () => {};
   let puzzle = null;       // { n, clues, difficulty, ... }
@@ -315,8 +308,6 @@ function initSolver() {
   function clearRun() {
     pending = null;          // before setTick, or it would reveal a dead run
     metricsShown = false;
-    // Before resetPanel, which re-renders both boards at the new cell size.
-    dual.classList.toggle('stacked', puzzle.n >= STACK_FROM);
     for (const panel of Object.values(panels)) { resetPanel(panel, puzzle); panel.shown = false; }
     metricsBody.textContent = '';
     maxTotal = 0;            // or the clock would keep the last run's length

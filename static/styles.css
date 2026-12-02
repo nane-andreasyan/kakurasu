@@ -164,15 +164,6 @@ body:has(#panel-play:not([hidden])) main { max-width: 1030px; }
 .howto, .hint, #play-info, #play-msg { max-width: 72ch; }
 
 .dual { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
-/* app.js adds .stacked from 13x13 up (STACK_FROM). One board per row, each
-   with the whole page width, so the cells reach Play mode's 52px instead of
-   the ~26px half the page allows. The allowance is 48px page padding + 32px
-   panel padding + 48px of fixed board columns; it is deliberately generous
-   at narrow widths, where it just rounds the cells down a little. */
-.dual.stacked { grid-template-columns: 1fr; }
-.dual.stacked .solver-grid .board {
-  --cell: clamp(20px, calc((min(1180px, 100vw) - 136px) / (var(--n) + 1) - 3px), 52px);
-}
 .solver-panel {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); padding: 12px 14px; min-width: 0;
