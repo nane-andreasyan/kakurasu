@@ -15,6 +15,9 @@
 //   backtracking
 //     init                n, rows, cols, forward_check, propagate,
 //                         white_first, fewest_first
+//     domains_ready       total, lines, tightest_line, tightest_index,
+//                         tightest_clue, tightest_count, loosest_line,
+//                         loosest_index, loosest_clue, loosest_count
 //     presearch_summary   count, percent, patterns_remaining, contradiction
 //     presearch_conflict  line_kind, index, clue
 //     select_cell         row, col
@@ -68,6 +71,7 @@ export function initialState(n = 0, clues = null) {
       backtracks: 0,
       forced: 0,
       pruned: 0,
+      patternsAtStart: null,   // domains_ready: size of every line's domain
       presearchCount: null,
       presearchPercent: null,
       patternsRemaining: null,
@@ -144,6 +148,12 @@ export function applyEvent(state, event) {
         explain: event.explain || '',
       };
     }
+
+    // The opening position: every line's domain straight from its clue,
+    // before anything has been ruled out. Fires for every configuration.
+    case 'domains_ready':
+      stats.patternsAtStart = p.total;
+      return next;
 
     case 'presearch_summary':
       stats.presearchCount = p.count;

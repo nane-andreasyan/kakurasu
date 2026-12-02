@@ -47,6 +47,9 @@ reusing ``forced`` and ``conflict`` with a different shape:
 ======================  ====================================================
 ``init``                n, rows, cols, forward_check, propagate, white_first,
                         fewest_first
+``domains_ready``       total, lines, tightest_line, tightest_index,
+                        tightest_clue, tightest_count, loosest_line,
+                        loosest_index, loosest_clue, loosest_count
 ``presearch_summary``   count, percent, patterns_remaining, contradiction
 ``presearch_conflict``  line_kind, index, clue
 ``select_cell``         row, col
@@ -285,7 +288,7 @@ def solve(
                 f"{'Shading' if value else 'Leaving white'} row {r + 1}, column "
                 f"{c + 1} contradicts {dropped_row + dropped_col} line patterns, "
                 f"so they are dropped now instead of being rediscovered deeper: "
-                f"{len(row_domains[r])} patterns still fit row {r + 1} and "
+                f"{len(row_domains[r])} shadings still fit row {r + 1} and "
                 f"{len(col_domains[c])} still fit column {c + 1}.",
             )
         if not row_domains[r]:
@@ -360,7 +363,7 @@ def solve(
                                 {"row": r + 1, "col": c + 1, "value": value,
                                  "count": len(domain),
                                  "line": f"{'row' if is_row else 'column'} {i + 1}"},
-                                f"All {len(domain)} patterns that still fit "
+                                f"All {len(domain)} shadings that still fit "
                                 f"{'row' if is_row else 'column'} {i + 1} "
                                 f"{'shade' if value else 'leave white'} "
                                 f"{'column' if is_row else 'row'} {b + 1}, so row "
@@ -433,7 +436,7 @@ def solve(
             init_explain = (
                 f"Starting a backtracking search on a {n}x{n} grid with "
                 f"{', '.join(on)}. "
-                + ("Each line keeps the patterns that still match its clue, and a "
+                + ("Each line keeps the shadings that still match its clue, and a "
                    "branch dies the moment some line has none left."
                    if filtering else
                    "No pattern filtering is on, so a row or column is still only "
@@ -451,6 +454,38 @@ def solve(
              "forward_check": options.forward_check, "propagate": options.propagate,
              "white_first": options.white_first, "fewest_first": options.fewest_first},
             init_explain,
+        )
+        # Where every later count comes from. Without this the first thing a
+        # viewer sees is "row 2 has 1 patterns left" with nothing ever having
+        # been taken away -- the number is the line's STARTING size, read
+        # straight off its clue. Propagation's own summary only fires when
+        # propagate is on, so with it off nothing described the opening
+        # position at all. Emitted for every configuration, before any of them
+        # has done anything.
+        tight = loose = None
+        for kind, clues, domains in (("Row", board.rows, row_domains),
+                                     ("Column", board.cols, col_domains)):
+            for i, domain in enumerate(domains):
+                entry = (len(domain), kind, i + 1, clues[i])
+                if tight is None or entry[0] < tight[0]:
+                    tight = entry
+                if loose is None or entry[0] > loose[0]:
+                    loose = entry
+        total = _remaining(row_domains, col_domains)
+        plural = lambda k: "shading" if k == 1 else "shadings"  # noqa: E731
+        emit(
+            "domains_ready",
+            {"total": total, "lines": 2 * n,
+             "tightest_line": tight[1].lower(), "tightest_index": tight[2],
+             "tightest_clue": tight[3], "tightest_count": tight[0],
+             "loosest_line": loose[1].lower(), "loosest_index": loose[2],
+             "loosest_clue": loose[3], "loosest_count": loose[0]},
+            f"Every line starts holding each way of shading it that matches its "
+            f"clue, and those are the counts quoted from here on — nothing "
+            f"has been ruled out yet. {tight[1]} {tight[2]}'s clue {tight[3]} allows "
+            f"only {tight[0]} {plural(tight[0])}; {loose[1].lower()} {loose[2]}'s "
+            f"clue {loose[3]} allows {loose[0]}. Across all {2 * n} lines there "
+            f"are {total} to choose between, and the search narrows them down.",
         )
 
     presearch_forced = 0
@@ -501,10 +536,12 @@ def solve(
         if tracing:
             if fewest_first:
                 explain = (
-                    f"Row {r + 1} has {len(row_domains[r])} patterns left and "
-                    f"column {c + 1} has {len(col_domains[c])}; row {r + 1}, column "
-                    f"{c + 1} is the first open cell of the most constrained line, "
-                    "so deciding it rules out the most and fails fastest if wrong."
+                    f"Row {r + 1} still has {len(row_domains[r])} possible "
+                    f"{'shading' if len(row_domains[r]) == 1 else 'shadings'} and "
+                    f"column {c + 1} has {len(col_domains[c])}; row "
+                    f"{r + 1}, column {c + 1} is the first open cell of the line "
+                    "with the fewest, so deciding it rules out the most and fails "
+                    "fastest if wrong."
                 )
             else:
                 explain = (
@@ -524,7 +561,8 @@ def solve(
                     {"row": r + 1, "col": c + 1, "value": value},
                     f"Try {'shading' if value else 'leaving white'} row {r + 1}, "
                     f"column {c + 1}; "
-                    + ("every line pattern that disagrees is dropped straight away."
+                    + ("every shading of a crossing line that disagrees is dropped "
+                       "straight away."
                        if filtering else
                        "nothing rules it out yet because lines are only checked "
                        "when complete."),

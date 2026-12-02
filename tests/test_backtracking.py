@@ -349,3 +349,35 @@ def test_disabled_recorder_builds_no_trace_events_under_every_configuration():
         rec = TraceRecorder(enabled=False)
         r = solve(b, Options(*flags), rec)
         assert rec._total == 0 and r.trace.events == [], flags
+
+
+def test_domains_ready_explains_the_opening_position_in_every_configuration():
+    """The counts in later explains are line domain sizes, and with propagate
+    off nothing else described where they came from: the trace went straight
+    from `init` to "row 2 has 1 patterns left" with nothing removed. This
+    event is the only thing that states the starting position, so it has to
+    fire for all sixteen configurations, not just the propagating ones."""
+    grid = [[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]]
+    b = compute_clues(grid)
+    for combo in itertools.product([False, True], repeat=4):
+        opts = Options(*combo)
+        events = solve(b, opts, TraceRecorder(enabled=True)).trace.events
+        e = _only(events, "domains_ready")
+        assert events.index(e) == 1, f"{combo}: must come straight after init"
+        # The tightest line cannot be looser than the loosest one, and a
+        # non-empty board always has at least one shading per line.
+        assert 1 <= e.payload["tightest_count"] <= e.payload["loosest_count"]
+        assert e.payload["lines"] == 2 * b.n
+        assert e.payload["total"] >= e.payload["lines"]
+        assert "nothing has been ruled out yet" in e.explain
+
+
+def test_domains_ready_reports_sizes_taken_from_the_clues_alone():
+    """Not post-filtering sizes: the whole point is that nothing has happened
+    yet, so `total` must equal the sum of the untouched pattern sets."""
+    from kakurasu.patterns import patterns_for
+    grid = [[1,0,0,1],[0,1,1,0],[1,1,0,0],[0,0,1,1]]
+    b = compute_clues(grid)
+    expected = sum(len(patterns_for(b.n, c)) for c in list(b.rows) + list(b.cols))
+    e = _only(solve(b, ALL_ON, TraceRecorder(enabled=True)).trace.events, "domains_ready")
+    assert e.payload["total"] == expected
