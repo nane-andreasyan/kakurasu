@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   initialState, applyEvent, applyAll, stateAt, buildCheckpoints,
-  traceBanner, panelStatus, panelStatusText, gapBefore, fmt, num,
+  traceBanner, panelStatus, panelStatusText, gapBefore, fmt, num, shareLine,
 } from '../static/playback.js';
 
 /* ------------------------------------------------------------------ *
@@ -298,4 +298,41 @@ test('a missing metric renders as a dash, never "NaN"', () => {
   assert.equal(fmt(NaN), '—');
   assert.equal(fmt(0), '0');
   assert.equal(fmt(1234), '1,234');
+});
+
+const CONFLICT_WORDS = {
+  singular: 'guess broke a clue',
+  plural: 'guesses broke a clue',
+  tail: 'of every guess it tried',
+  none: 'It never guessed',
+};
+
+test('shareLine states the count and its share of the total', () => {
+  assert.equal(shareLine(11, 92, CONFLICT_WORDS),
+    '11 guesses broke a clue — 12.0% of every guess it tried');
+});
+
+test('shareLine says so in words when there were no choices at all', () => {
+  // Propagation alone settles small puzzles, so zero nodes is a normal
+  // result, not missing data. A bare percentage rendered it as
+  // "0 guesses broke a clue — — of every guess it tried".
+  assert.equal(shareLine(0, 0, CONFLICT_WORDS), 'It never guessed');
+});
+
+test('shareLine keeps a real zero when choices were in fact made', () => {
+  assert.equal(shareLine(0, 40, CONFLICT_WORDS),
+    '0 guesses broke a clue — 0.0% of every guess it tried');
+});
+
+test('shareLine agrees in number', () => {
+  assert.equal(shareLine(1, 4, CONFLICT_WORDS),
+    '1 guess broke a clue — 25.0% of every guess it tried');
+});
+
+test('shareLine falls back to a dash when either value is absent', () => {
+  // An out-of-date server answers without the newest keys. "Not known" and
+  // "never happened" are different claims, so they get different text.
+  assert.equal(shareLine(undefined, 92, CONFLICT_WORDS), '—');
+  assert.equal(shareLine(11, undefined, CONFLICT_WORDS), '—');
+  assert.equal(shareLine(null, null, CONFLICT_WORDS), '—');
 });

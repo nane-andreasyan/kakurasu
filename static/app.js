@@ -11,7 +11,7 @@ import { api, setMessage } from './shared.js';
 import { initRules } from './rules.js';
 import {
   initialState, applyEvent, stateAt, buildCheckpoints,
-  traceBanner, gapBefore, panelStatus, panelStatusText, fmt, num,
+  traceBanner, gapBefore, panelStatus, panelStatusText, fmt, num, shareLine,
 } from './playback.js';
 
 /* ---------- tabs ---------- */
@@ -600,11 +600,21 @@ function initSolver() {
         + `+ ${ms(sat.probe_ms)} checking each cell = ${ms(sat.runtime_ms)}`],
       ['Conflicts', 'How often a choice turned out to be wrong. Same question '
         + 'of both, as a share of the choices each one made.',
-        `${fmt(bt.conflicts)} guesses broke a clue outright — `
-        + `${pct(bt.conflicts, bt.nodes_explored)} of every guess it tried`,
-        `${fmt(sat.conflicts)} contradictions reached — `
-        + `${pct(sat.conflicts, sat.decisions)} of every decision it made. Each one `
-        + 'becomes a new rule that stops it happening again'],
+        shareLine(bt.conflicts, bt.nodes_explored, {
+          singular: 'guess broke a clue outright',
+          plural: 'guesses broke a clue outright',
+          tail: 'of every guess it tried',
+          none: 'It never guessed, so nothing could break — narrowing alone '
+            + 'settled the grid',
+        }),
+        shareLine(sat.conflicts, sat.decisions, {
+          singular: 'contradiction reached',
+          plural: 'contradictions reached',
+          tail: 'of every decision it made. Each one becomes a new rule that '
+            + 'stops it happening again',
+          none: 'It never had to decide, so it never hit a contradiction — the '
+            + 'rules alone forced every cell',
+        })],
       ['Work before search', 'How much of its own time each spent reasoning '
         + 'before the first guess.',
         `${pct(bt.presearch_ms, bt.runtime_ms)} of its time narrowing the lines`,

@@ -340,6 +340,30 @@ export const fmt = (n) => (Number.isFinite(num(n))
   : '—');
 
 /**
+ * A count and its share of a total, as one sentence:
+ * "11 guesses broke a clue — 12.0% of every guess it tried".
+ *
+ * Three cases, and the middle one is the reason this exists:
+ *
+ * - Either value absent -> "—". An out-of-date server answers without the
+ *   newest keys, and a dash says "not known" without claiming a number.
+ * - `total` is zero -> `none`, in words. A share of nothing is not missing
+ *   data: it means the solver never made a choice of that kind. Propagation
+ *   alone settles small puzzles, so backtracking reaches zero nodes often,
+ *   and a bare percentage renders that as "0 guesses broke a clue — — of
+ *   every guess it tried", which reads like two bugs rather than a result.
+ * - Otherwise the sentence, with `singular` when the count is exactly one.
+ */
+export function shareLine(count, total, { singular, plural, tail, none }) {
+  const c = num(count);
+  const t = num(total);
+  if (!Number.isFinite(c) || !Number.isFinite(t)) return '—';
+  if (t === 0) return none;
+  return `${fmt(c)} ${c === 1 ? singular : plural} — `
+    + `${((100 * c) / t).toFixed(1)}% ${tail}`;
+}
+
+/**
  * "showing 20,000 of 143,902 steps", or null when there is nothing to say.
  *
  * Deliberately NOT keyed off `truncated` alone. A disabled recorder returns
