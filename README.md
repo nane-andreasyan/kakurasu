@@ -38,7 +38,7 @@ The full sweep, then the plots:
 .venv/bin/python bench/plots.py --raw results/raw.csv --outdir results/
 ```
 
-This takes **about 13 minutes** (an estimate extrapolated from a 3-instance run that took 158 s). `--repeats` defaults to 1; `--repeats 3` reports the median of three solves per instance and takes roughly 40 minutes.
+This takes **about 14 minutes** (816 s measured on 2026-12-04, producing 2,211 rows). `--repeats` defaults to 1; `--repeats 3` solves each instance three times and reports the median-runtime run — its flags and counters too, not just its time — at roughly three times the sweep length.
 
 **Use a fresh `--out` file for every sweep.** Rows are appended, and `plots.py` refuses a file that contains the same measurement twice or rows recorded with different timeouts, because either would silently corrupt the medians. If you see "duplicate measurement" or a mixed-timeout error, delete the file or choose a new `--out`.
 

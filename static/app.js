@@ -589,38 +589,53 @@ function initSolver() {
     const places = v === 0 ? 1 : Math.abs(v) < 0.1 ? 3 : Math.abs(v) < 1 ? 2 : 1;
     return `${v.toFixed(places)} ms`;
   };
-  // Em dash rather than "NaN%" when either side is missing or the denominator
-  // is zero — see fmt() in playback.js for how a missing key gets here.
-  const pct = (a, b) => (Number.isFinite(num(a)) && Number.isFinite(num(b)) && num(b)
-    ? `${((100 * num(a)) / num(b)).toFixed(1)}%`
-    : '—');
+  const minusPhase = (total, part) => {
+    const rest = num(total) - num(part);
+    // Separately-taken timings, so rounding can leave a part a hair over the
+    // whole. Never print a negative duration, and keep the em dash when
+    // either side is missing — see fmt() in playback.js for how that happens.
+    return Number.isFinite(rest) ? Math.max(0, rest) : NaN;
+  };
   // Search time is what is left of the run once the two phases that precede
   // the first guess are taken out. The server times those two directly rather
   // than the search, because they are the ones with a clean start and end.
-  const beforeSearchMs = (bt) => num(bt.setup_ms) + num(bt.presearch_ms);
-  const searchMs = (bt) => {
-    const rest = num(bt.runtime_ms) - beforeSearchMs(bt);
-    // Three separately-taken timings, so rounding can leave the parts a hair
-    // over the whole. Never print a negative duration.
-    return Number.isFinite(rest) ? Math.max(0, rest) : NaN;
-  };
+  const searchMs = (bt) => minusPhase(bt.runtime_ms,
+    num(bt.setup_ms) + num(bt.presearch_ms));
+  // SAT's comparable total EXCLUDES probing. Backtracking returns the first
+  // solution it finds and never checks whether a second exists; SAT then
+  // probes all n*n cells to prove uniqueness. At 15x15 that probing is 90% of
+  // SAT's runtime, so counting it here would not compare the same task — it
+  // is the same conflation the benchmark's solve-rate chart had. Subtracting
+  // from runtime_ms rather than adding encode_ms + solve_ms keeps the solver
+  // construction, which is real work on the way to a solution.
+  const satToSolutionMs = (sat) => minusPhase(sat.runtime_ms, sat.probe_ms);
+  // Building the backend with the clauses is timed by neither encode_ms nor
+  // solve_ms, and at 5x5 it is most of the run (0.7 ms against 0.2 ms for the
+  // other two together). Deriving it keeps the row's arithmetic true: without
+  // it the cell read "0.16 ms + 0.021 ms = 0.90 ms".
+  const satHandoffMs = (sat) => minusPhase(satToSolutionMs(sat),
+    num(sat.encode_ms) + num(sat.solve_ms));
 
   function fillMetrics(bt, sat) {
     // Row names are fixed by spec section 9; the gloss under each one is what
     // makes them readable by someone who has not read the spec.
     const rows = [
-      ['Runtime', 'How long each approach took, broken into its phases.',
+      ['Time to a solution', 'From the clues to a solved grid, counting each '
+        + 'approach’s own setup. SAT’s uniqueness check is listed after the '
+        + 'total and left out of it: backtracking stops at the first solution '
+        + 'it finds and never proves there is no second one, so counting that '
+        + 'work against SAT would not compare the same task.',
         // Was "N ms searching" for the whole of runtime_ms. That covered
         // building the domains and propagating too — and on a puzzle
         // propagation settles outright, it labelled a run with zero nodes
-        // "searching". Broken out the same way as SAT's row, so the two read
-        // like for like.
+        // "searching".
         `${ms(bt.setup_ms)} listing each line’s shadings `
         + `+ ${ms(bt.presearch_ms)} narrowing them `
         + `+ ${ms(searchMs(bt))} searching = ${ms(bt.runtime_ms)}`,
         `${ms(sat.encode_ms)} writing the puzzle out as logic `
-        + `+ ${ms(sat.solve_ms)} solving it `
-        + `+ ${ms(sat.probe_ms)} checking each cell = ${ms(sat.runtime_ms)}`],
+        + `+ ${ms(satHandoffMs(sat))} loading it into ${BACKEND_NAMES[sat.backend] || sat.backend} `
+        + `+ ${ms(sat.solve_ms)} solving it = ${ms(satToSolutionMs(sat))}`
+        + `, then ${ms(sat.probe_ms)} more proving it unique (not counted)`],
       ['Conflicts', 'How often each ran into a dead end, against the number of '
         + 'choices it made. Backtracking’s share is literal: that many of its '
         + 'own guesses broke a clue. SAT’s is a rate between two counters — a '
@@ -642,15 +657,11 @@ function initSolver() {
           none: 'It never had to decide, so it never hit a contradiction — the '
             + 'rules alone forced every cell',
         })],
-      ['Work before search', 'How much of its own time each spent getting '
-        + 'ready before the first guess.',
-        // Both phases, not just propagation: listing the shadings is work
-        // before the search too, and it is the larger of the two. Counting
-        // only presearch_ms understated this side against SAT's encode_ms,
-        // which does include building the formula.
-        `${pct(beforeSearchMs(bt), bt.runtime_ms)} of its time listing and `
-        + 'narrowing the lines',
-        `${pct(sat.encode_ms, sat.runtime_ms)} of its time writing the puzzle out as logic`],
+      // "Work before search" was dropped here. It reported each solver's
+      // pre-search phases as a share of its own runtime — which is the Time
+      // to a solution row's own numbers restated as a ratio, not a fourth
+      // measurement. Three rows that each say something are worth more than
+      // four where one is arithmetic on another.
       ['Propagations', 'The units differ. Backtracking counts cells and SAT counts true/false assignments.',
         `${fmt(bt.cells_forced_by_propagation)} cells settled by narrowing alone`,
         `${fmt(sat.propagations)} values forced because only one option was left`],
