@@ -38,6 +38,7 @@ function el(tag, cls, text) {
 export function renderGrid(container, n, state, handlers) {
   container.textContent = '';
   const board = el('div', 'board');
+  board.classList.toggle('board-large', n >= 6);
   board.style.setProperty('--n', n);
   board.setAttribute('role', 'group');
   board.setAttribute('aria-label', `${n} by ${n} Kakurasu grid`);
@@ -49,7 +50,9 @@ export function renderGrid(container, n, state, handlers) {
 
   const clueEl = (cls) => {
     const e = el('div', 'clue ' + cls);
-    e.append(el('span', 'clue-val'), el('span', 'clue-live'), el('span', 'clue-mark'));
+    const live = el('span', 'clue-live');
+    live.append(el('span', 'clue-prefix', 'now '), el('span', 'clue-sum'));
+    e.append(el('span', 'clue-val'), live, el('span', 'clue-mark'));
     return e;
   };
 
@@ -101,7 +104,7 @@ export function renderGrid(container, n, state, handlers) {
 
   function paintClue(e, value, live, ok, label) {
     e.querySelector('.clue-val').textContent = value;
-    e.querySelector('.clue-live').textContent = `now ${live}`;
+    e.querySelector('.clue-sum').textContent = live;
     e.querySelector('.clue-mark').textContent = ok ? '✓' : '';
     e.classList.toggle('ok', ok);
     e.setAttribute('aria-label', `${label} ${value}, currently ${live}${ok ? ', satisfied' : ''}`);

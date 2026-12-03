@@ -9,147 +9,164 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
-    <h1>Kakurasu Solver</h1>
+    <a class="site-home" href="/">Kakurasu</a>
+    <a class="site-link" href="walkthrough.html">Solver walkthrough</a>
   </header>
 
-  <!-- Tab bar. To add a mode: add a <button role="tab" data-tab="NAME" aria-controls="panel-NAME">
-       here and a <section id="panel-NAME" class="panel" role="tabpanel" hidden> below,
-       then call registerMode('NAME', {...}) in app.js. -->
-  <nav class="tabs" role="tablist" aria-label="Modes">
-    <button class="tab" role="tab" id="tab-play" data-tab="play" aria-controls="panel-play" aria-selected="true">Play Mode</button>
-    <button class="tab" role="tab" id="tab-solver" data-tab="solver" aria-controls="panel-solver" aria-selected="false">Solver Mode</button>
-    <button class="tab" role="tab" id="tab-rules" data-tab="rules" aria-controls="panel-rules" aria-selected="false">Rules</button>
-  </nav>
+  <main id="main" class="site-main">
+    <div class="site-intro">
+      <h1>Kakurasu Solver</h1>
+      <p>Play a puzzle or watch backtracking and SAT solve it step by step.</p>
+    </div>
 
-  <main id="main">
+    <!-- Each tab controls the matching panel. Register the mode in app.js. -->
+    <nav class="mode-nav" role="tablist" aria-label="Modes">
+      <button type="button" role="tab" id="tab-play" data-tab="play" aria-controls="panel-play" aria-selected="true">Play Mode</button>
+      <button type="button" role="tab" id="tab-solver" data-tab="solver" aria-controls="panel-solver" aria-selected="false">Solver Mode</button>
+      <button type="button" role="tab" id="tab-rules" data-tab="rules" aria-controls="panel-rules" aria-selected="false">Rules</button>
+    </nav>
+
     <section class="panel" id="panel-play" role="tabpanel" aria-labelledby="tab-play">
-      <p class="howto">
-        Shade cells so each row and column adds up to its target number. A shaded cell is worth
-        its <strong>position in its line</strong> (shown inside the cell): shading columns 1 and 4 of a row
-        makes that row total 1 + 4 = 5. Row targets are on the right, column targets are underneath.
-        A target shows a <strong>&#10003;</strong> and turns green when it is met.
-      </p>
-
-      <div class="controls">
-        <label class="field">Puzzle size
-          <select id="play-size"></select>
-        </label>
-        <label class="field">Difficulty
-          <select id="play-difficulty"></select>
-        </label>
-        <button type="button" id="play-new" class="btn">New puzzle</button>
+      <div class="card split-panel play-layout">
+        <div class="panel-body">
+          <h2 class="section-title">Set up a puzzle</h2>
+          <div class="controls">
+            <label class="field">Puzzle size
+              <select id="play-size"></select>
+            </label>
+            <label class="field">Difficulty
+              <select id="play-difficulty"></select>
+            </label>
+            <button type="button" id="play-new" class="btn">New puzzle</button>
+          </div>
+          <p class="callout howto">
+            Shade cells so each row and column adds up to its target. Shading columns 1 and 4
+            gives a row 1 + 4 = 5. The smaller number in a shaded cell is its contribution to
+            the column. A matching target turns green and shows a <strong>&#10003;</strong>.
+          </p>
+          <p class="hint">Click a cell or press Space or Enter to shade it. Use the arrow keys to move.</p>
+        </div>
+        <div class="board-panel">
+          <h2>Current puzzle</h2>
+          <div id="play-grid" class="grid-wrap"></div>
+          <p id="play-info" class="info" aria-live="polite"></p>
+          <div class="actions">
+            <button type="button" id="play-check" class="btn primary">Check</button>
+            <button type="button" id="play-reset" class="btn">Reset</button>
+            <button type="button" id="play-reveal" class="btn">Reveal</button>
+          </div>
+          <p id="play-msg" class="msg" role="status" aria-live="polite"></p>
+        </div>
       </div>
-
-      <p id="play-info" class="info" aria-live="polite"></p>
-      <div id="play-grid" class="grid-wrap"></div>
-
-      <div class="actions">
-        <button type="button" id="play-check" class="btn primary">Check</button>
-        <button type="button" id="play-reset" class="btn">Reset</button>
-        <button type="button" id="play-reveal" class="btn">Reveal</button>
-      </div>
-      <p id="play-msg" class="msg" role="status" aria-live="polite"></p>
-      <p class="hint">Tip: click a cell or press Space/Enter to shade it; arrow keys move between cells.</p>
     </section>
 
-    <section class="panel" id="panel-solver" role="tabpanel" aria-labelledby="tab-solver" hidden>
-      <p class="howto">
-        The same puzzle, solved two ways at once. Press <strong>Play</strong> and watch each
-        approach work. One clock drives both panels, but each keeps <strong>its own step
-        counter</strong>: the two traces differ by orders of magnitude, and that gap is the
-        clearest picture of how differently the approaches work, so it is shown rather than
-        smoothed away.
-      </p>
-
-      <div class="controls">
-        <label class="field">Puzzle size
-          <select id="solver-size"></select>
-        </label>
-        <label class="field">Difficulty
-          <select id="solver-difficulty"></select>
-        </label>
-        <button type="button" id="solver-new" class="btn">New puzzle</button>
-        <button type="button" id="solver-run" class="btn primary">Run both solvers</button>
-      </div>
-
-      <fieldset class="toggles">
-        <legend>Backtracking heuristics</legend>
-        <p class="toggles-intro">
-          Four shortcuts the search can use. Each switches off independently, so you can
-          see what it is worth. Turn all four off and you get the plain brute-force
-          search that everything else is measured against.
+    <section class="panel panel-stack" id="panel-solver" role="tabpanel" aria-labelledby="tab-solver" hidden>
+      <section class="card" aria-labelledby="solver-setup-title">
+        <h2 class="section-title" id="solver-setup-title">Set up a puzzle</h2>
+        <p class="callout howto">
+          The same puzzle, solved two ways at once. Press <strong>Play</strong> and watch each
+          approach work. One clock drives both panels, but each keeps <strong>its own step
+          counter</strong>: the two traces differ by orders of magnitude, and that gap is the
+          clearest picture of how differently the approaches work, so it is shown rather than
+          smoothed away.
         </p>
-        <label class="toggle">
-          <input type="checkbox" id="solver-opt-forward_check" checked>
-          <span class="toggle-name">Forward-check</span>
-          <span class="toggle-desc">The moment a cell is decided, throw away every way of
-            filling its row and its column that disagrees with it. If a line runs out of
-            ways to be filled, the guess was wrong — so the search finds out immediately
-            instead of rows later.</span>
-        </label>
-        <label class="toggle">
-          <input type="checkbox" id="solver-opt-propagate" checked>
-          <span class="toggle-name">Propagate</span>
-          <span class="toggle-desc">Keep repeating that throwing-away until nothing more
-            changes. Whenever every surviving way of filling a line agrees that some cell
-            is shaded — or agrees it is empty — fill that cell in and start again. On easy
-            puzzles this finishes the whole grid without a single guess.</span>
-        </label>
-        <label class="toggle">
-          <!-- Off by default: measured as a net loss at every size on this
-               corpus (see the heuristic note below). Kept as a toggle because
-               the ablation needs it and the effect is worth demonstrating. -->
-          <input type="checkbox" id="solver-opt-white_first">
-          <span class="toggle-name">White first</span>
-          <span class="toggle-desc">When the search does have to guess, try leaving the
-            cell empty before trying it shaded. The idea is to guess the more common
-            answer first. Whether that helps depends entirely on the puzzle: up to
-            10&times;10 ours are about half shaded and it makes almost no difference,
-            but from 11&times;11 up they are 64&ndash;86% shaded &mdash; a unique
-            puzzle that big can only be built near a density extreme &mdash; so
-            guessing &ldquo;empty&rdquo; is usually wrong and the search grows, by up
-            to 4&times; at 15&times;15. Off by default for that reason; on a large grid,
-            turn it on and watch the step count climb.</span>
-        </label>
-        <label class="toggle">
-          <input type="checkbox" id="solver-opt-fewest_first" checked>
-          <span class="toggle-name">Fewest first</span>
-          <span class="toggle-desc">Guess inside whichever line has the fewest ways left
-            to be filled, instead of just working top-to-bottom. The fewer the options,
-            the sooner a wrong guess shows up and the less there is to undo.</span>
-        </label>
-        <p class="hint" id="solver-toggle-note"></p>
-      </fieldset>
 
-      <p id="solver-info" class="info" aria-live="polite"></p>
-      <p id="solver-msg" class="msg" role="status" aria-live="polite"></p>
+        <div class="controls">
+          <label class="field">Puzzle size
+            <select id="solver-size"></select>
+          </label>
+          <label class="field">Difficulty
+            <select id="solver-difficulty"></select>
+          </label>
+          <div class="solver-setup-actions">
+            <button type="button" id="solver-new" class="btn">New puzzle</button>
+            <button type="button" id="solver-run" class="btn primary">Run both solvers</button>
+          </div>
+        </div>
+        <p id="solver-info" class="info" aria-live="polite"></p>
+        <p id="solver-msg" class="msg" role="status" aria-live="polite"></p>
+      </section>
 
-      <div class="transport" role="group" aria-label="Playback transport">
-        <button type="button" id="solver-play" class="btn primary">&#9654; Play</button>
-        <button type="button" id="solver-step" class="btn">&#9197; Step</button>
-        <button type="button" id="solver-restart" class="btn">&#8634; Restart</button>
-        <button type="button" id="solver-skip" class="btn">&#9193; Skip to end</button>
-        <label class="field">Speed
-          <!-- value = steps-per-second / STEP_RATE (40). Labelled in steps per
-               second because a bare multiplier says nothing about whether you
-               can actually read a step before the next one lands. -->
-          <select id="solver-speed">
-            <option value="0.025">1 step/s</option>
-            <option value="0.05">2 steps/s</option>
-            <option value="0.125" selected>5 steps/s</option>
-            <option value="0.25">10 steps/s</option>
-            <option value="0.5">20 steps/s</option>
-            <option value="1">40 steps/s</option>
-            <option value="4">160 steps/s</option>
-            <option value="16">640 steps/s</option>
-          </select>
-        </label>
-        <span id="solver-tick" class="tick"></span>
-      </div>
+      <details class="card heuristics">
+        <summary id="solver-heuristics-title">Backtracking heuristics</summary>
+        <fieldset class="toggles" aria-labelledby="solver-heuristics-title">
+          <p class="toggles-intro">
+            Four shortcuts the search can use. Each switches off independently, so you can
+            see what it is worth. Turn all four off and you get the plain brute-force
+            search that everything else is measured against.
+          </p>
+          <label class="toggle">
+            <input type="checkbox" id="solver-opt-forward_check" checked>
+            <span class="toggle-name">Forward-check</span>
+            <span class="toggle-desc">The moment a cell is decided, throw away every way of
+              filling its row and its column that disagrees with it. If a line runs out of
+              ways to be filled, the guess was wrong — so the search finds out immediately
+              instead of rows later.</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="solver-opt-propagate" checked>
+            <span class="toggle-name">Propagate</span>
+            <span class="toggle-desc">Keep repeating that throwing-away until nothing more
+              changes. Whenever every surviving way of filling a line agrees that some cell
+              is shaded — or agrees it is empty — fill that cell in and start again. On easy
+              puzzles this finishes the whole grid without a single guess.</span>
+          </label>
+          <label class="toggle">
+            <!-- Off by default: measured as a net loss at every size on this
+                 corpus (see the heuristic note below). Kept as a toggle because
+                 the ablation needs it and the effect is worth demonstrating. -->
+            <input type="checkbox" id="solver-opt-white_first">
+            <span class="toggle-name">White first</span>
+            <span class="toggle-desc">When the search does have to guess, try leaving the
+              cell empty before trying it shaded. The idea is to guess the more common
+              answer first. Whether that helps depends entirely on the puzzle: up to
+              10&times;10 ours are about half shaded and it makes almost no difference,
+              but from 11&times;11 up they are 64&ndash;86% shaded &mdash; a unique
+              puzzle that big can only be built near a density extreme &mdash; so
+              guessing &ldquo;empty&rdquo; is usually wrong and the search grows, by up
+              to 4&times; at 15&times;15. Off by default for that reason; on a large grid,
+              turn it on and watch the step count climb.</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="solver-opt-fewest_first" checked>
+            <span class="toggle-name">Fewest first</span>
+            <span class="toggle-desc">Guess inside whichever line has the fewest ways left
+              to be filled, instead of just working top-to-bottom. The fewer the options,
+              the sooner a wrong guess shows up and the less there is to undo.</span>
+          </label>
+          <p class="hint" id="solver-toggle-note"></p>
+        </fieldset>
+      </details>
 
-      <div class="dual">
+      <section class="card" aria-labelledby="solver-playback-title">
+        <h2 class="section-title" id="solver-playback-title">Playback</h2>
+        <div class="transport">
+          <button type="button" id="solver-play" class="btn primary">&#9654; Play</button>
+          <button type="button" id="solver-step" class="btn">&#9197; Step</button>
+          <button type="button" id="solver-restart" class="btn">&#8634; Restart</button>
+          <button type="button" id="solver-skip" class="btn">&#9193; Skip to end</button>
+          <label class="field">Speed
+            <!-- value = steps-per-second / STEP_RATE (40). Labelled in steps per
+                 second because a bare multiplier says nothing about whether you
+                 can actually read a step before the next one lands. -->
+            <select id="solver-speed">
+              <option value="0.025">1 step/s</option>
+              <option value="0.05">2 steps/s</option>
+              <option value="0.125" selected>5 steps/s</option>
+              <option value="0.25">10 steps/s</option>
+              <option value="0.5">20 steps/s</option>
+              <option value="1">40 steps/s</option>
+              <option value="4">160 steps/s</option>
+              <option value="16">640 steps/s</option>
+            </select>
+          </label>
+          <span id="solver-tick" class="tick"></span>
+        </div>
+      </section>
+
+      <div class="card dual">
         <section class="solver-panel" aria-labelledby="solver-bt-h">
-          <h2 id="solver-bt-h">Backtracking</h2>
+          <h2 class="section-title" id="solver-bt-h">Backtracking</h2>
           <p class="caption">
             Each step is a real decision the search made: which cell it picked, what it tried,
             which line patterns that killed, and every undo.
@@ -168,7 +185,7 @@
         </section>
 
         <section class="solver-panel" aria-labelledby="solver-sat-h">
-          <h2 id="solver-sat-h">SAT</h2>
+          <h2 class="section-title" id="solver-sat-h">SAT</h2>
           <!-- Spec 7.3 / anti-goal A1: this caption is a requirement, not decoration.
                It must not be shortened, softened or moved out of sight. -->
           <p class="caption caption-warn">
@@ -188,43 +205,30 @@
           <p id="solver-sat-explain" class="explain" role="status" aria-live="polite"></p>
           <p id="solver-sat-summary" class="summary"></p>
         </section>
+        <ul class="legend" aria-label="Cell marks" role="list">
+          <li><span class="key key-unset" aria-hidden="true"></span> Undecided</li>
+          <li><span class="key key-white" aria-hidden="true"></span> Decided white</li>
+          <li><span class="key key-on" aria-hidden="true">3</span> Shaded (shows weight)</li>
+          <li><span class="key key-forced" aria-hidden="true"></span> Forced</li>
+        </ul>
       </div>
 
-      <p class="legend">
-        Cell marks: <span class="key key-unset"></span> undecided (dashed),
-        <span class="key key-white"></span> decided white,
-        <span class="key key-on">3</span> shaded, printed with its weight,
-        <span class="key key-forced"></span> forced (&#9650; corner mark).
-        The current step is outlined and named in the sentence under each grid.
-        Play, Restart and Skip drive both panels off one shared clock, so you can see how
-        much further backtracking still has to go after SAT has finished. Each panel also
-        has its own scrubber and its own &#9197;&nbsp;Step this, which move that panel
-        alone — useful because SAT's run is far shorter. A panel moved on its own says so;
-        Play or Restart puts both back on the shared clock.
-      </p>
-
-      <table class="metrics" id="solver-metrics">
-        <caption>
-          Four measurements of the very same puzzle, so the two approaches are compared on
-          identical work. <strong>The first three compare like with like</strong> &mdash;
-          milliseconds against milliseconds, and a share of choices or of time against the
-          same share. The last one does not: each approach counts its own kind of
-          inference, so read those two numbers for scale and do not subtract them.
-          <strong>The times come from a second run that was not
-          recorded</strong>: writing down every step costs time, so timing a recorded run
-          would make both approaches look slower than they are. The cost of recording the
-          animation never appears here. <strong>The numbers stay hidden until the animation
-          reaches the end</strong>, so watching it is not spoiled by the result — press
-          &#9193;&nbsp;Skip to end if you want them straight away.
-        </caption>
-        <thead>
-          <tr><th scope="col">Metric</th><th scope="col">Backtracking</th><th scope="col">SAT</th></tr>
-        </thead>
-        <tbody id="solver-metrics-body"></tbody>
-      </table>
+      <section class="card" aria-labelledby="solver-metrics-title">
+        <h2 class="section-title" id="solver-metrics-title">Solver metrics</h2>
+        <table class="metrics" id="solver-metrics">
+          <caption>
+            Both solvers use the same puzzle. Runtimes come from a separate run with step
+            recording turned off.
+          </caption>
+          <thead>
+            <tr><th scope="col">Metric</th><th scope="col">Backtracking</th><th scope="col">SAT</th></tr>
+          </thead>
+          <tbody id="solver-metrics-body"></tbody>
+        </table>
+      </section>
     </section>
 
-    <section class="panel rules" id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden></section>
+    <section class="panel card rules" id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden></section>
   </main>
 
   <script type="module" src="app.js"></script>

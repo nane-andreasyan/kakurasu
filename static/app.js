@@ -263,8 +263,7 @@ function initSolver() {
     noteEl.textContent = prop.checked
       ? 'Forward-check is greyed out because Propagate is on, and Propagate already does '
         + 'everything Forward-check does before going further. Ticking both gives exactly '
-        + 'the same search as Propagate alone — which is why four of the sixteen on/off '
-        + 'combinations in the experiment are duplicates of another four.'
+        + 'the same search as Propagate alone.'
       : '';
   }
 
@@ -479,8 +478,7 @@ function initSolver() {
     const td = document.createElement('td');
     td.colSpan = 3;
     td.className = 'held';
-    td.textContent = 'Hidden until both runs reach their end. Press Play, step a panel '
-      + 'on its own, or press ⏩ Skip to end.';
+    td.textContent = 'Results appear when both runs finish. Choose Skip to end to see them now.';
     tr.append(td);
     metricsBody.append(tr);
   }
@@ -619,9 +617,7 @@ function initSolver() {
         + 'before the first guess.',
         `${pct(bt.presearch_ms, bt.runtime_ms)} of its time narrowing the lines`,
         `${pct(sat.encode_ms, sat.runtime_ms)} of its time writing the puzzle out as logic`],
-      ['Propagations', 'Each approach’s own measure of inference. Read these '
-        + 'for scale, not side by side: one counts cells, the other counts '
-        + 'true/false values, so the two numbers are not the same kind of thing.',
+      ['Propagations', 'The units differ. Backtracking counts cells and SAT counts true/false assignments.',
         `${fmt(bt.cells_forced_by_propagation)} cells settled by narrowing alone`,
         `${fmt(sat.propagations)} values forced because only one option was left`],
     ];
