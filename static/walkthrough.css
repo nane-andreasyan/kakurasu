@@ -1,0 +1,41 @@
+.board-panel .legend { margin-top: .8rem; }
+.lesson-backtracking-config { max-width: 20rem; border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .6rem; font-size: .85rem; }
+.lesson-backtracking-config h3 { font-size: .9rem; margin: 0 0 .35rem; }
+.lesson-backtracking-config dl, .lesson-backtracking-config dd { margin: 0; }
+.lesson-backtracking-config dl div { display: flex; justify-content: space-between; gap: .5rem; }
+.lesson-backtracking-config dd { color: var(--ink-soft); }
+#lesson-board .clue-live { display: none; }
+.lesson-count { color: var(--accent); font-size: .85rem; font-weight: 650; margin: 0 0 .55rem; }
+#lesson-title { margin: 0; }
+#lesson-copy { margin: .65rem 0 0; max-width: 52ch; }
+.lesson-patterns h3 { font-size: .88rem; margin: 0 0 .5rem; }
+.lesson-patterns ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .45rem; }
+.lesson-patterns li { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .65rem; font-size: .85rem; }
+.lesson-tiles { display: inline-flex; gap: .2rem; }
+.lesson-tile {
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink-soft);
+}
+.lesson-tile.on { background: var(--accent); border-color: var(--accent); color: white; font-weight: 700; }
+.lesson-pattern-ruled-out .lesson-tiles { opacity: .6; }
+.lesson-pattern-ruled-out .lesson-pattern-sum { text-decoration: line-through; }
+.lesson-tile.evidence { outline: 2px solid var(--focus); outline-offset: 1px; }
+.lesson-patterns li.lesson-pattern-ruled-out .lesson-pattern-reason { color: var(--warn); }
+.lesson-formula #lesson-equation { margin: .25rem 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lesson-formula li { display: grid; grid-template-columns: minmax(0, 1fr); gap: .1rem; padding-top: .35rem; }
+.lesson-formula code { font-size: .9rem; font-weight: 650; }
+.lesson-cdcl { font-size: .9rem; }
+.lesson-cdcl p { margin: .5rem 0 0; }
+.lesson-cdcl ol { margin: .55rem 0; padding-left: 1.25rem; }
+.lesson-cdcl li + li { margin-top: .35rem; }
+#lesson-board .cell.lesson-variable { color: var(--accent); font-size: clamp(.7rem, calc(var(--cell) * .33), 1rem); }
+.lesson-sat-note { margin: 1rem 0 0; font-size: .85rem; color: var(--ink-soft); }
+
+.lesson-controls { display: flex; justify-content: space-between; gap: .5rem; margin-top: .85rem; }
+.lesson-controls .btn:disabled { cursor: default; }
