@@ -404,11 +404,20 @@ def solve(
                                 {"row": r + 1, "col": c + 1, "value": value,
                                  "count": len(domain),
                                  "line": f"{'row' if is_row else 'column'} {i + 1}"},
-                                f"All {len(domain)} shadings that still fit "
-                                f"{'row' if is_row else 'column'} {i + 1} "
-                                f"{'shade' if value else 'leave white'} "
-                                f"{'column' if is_row else 'row'} {b + 1}, so row "
-                                f"{r + 1}, column {c + 1} must be "
+                                # Singular when one shading is left, which is
+                                # not a rare case: the clues 0, 1, 2 and the
+                                # top three each allow exactly one shading, so
+                                # "All 1 shadings" was on screen often.
+                                (f"The only shading that still fits "
+                                 f"{'row' if is_row else 'column'} {i + 1} "
+                                 f"{'shades' if value else 'leaves'} "
+                                 if len(domain) == 1 else
+                                 f"All {len(domain)} shadings that still fit "
+                                 f"{'row' if is_row else 'column'} {i + 1} "
+                                 f"{'shade' if value else 'leave'} ")
+                                + f"{'column' if is_row else 'row'} {b + 1}"
+                                + ("" if value else " white")
+                                + f", so row {r + 1}, column {c + 1} must be "
                                 f"{'shaded' if value else 'white'} — no guess needed.",
                             )
                         forced_here += 1

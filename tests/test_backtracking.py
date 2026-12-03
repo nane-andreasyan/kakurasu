@@ -455,19 +455,29 @@ def test_presearch_count_survives_a_timeout_in_propagation():
 
 
 def test_timeout_does_not_count_a_node_it_never_tried():
-    """`nodes` is incremented after the clock check, not before it.
+    """Every counted node was actually tried.
 
-    Every timed-out run used to report one node more than it explored: the
-    raise happened between `nodes += 1` and the assignment.
+    The raise used to happen between `nodes += 1` and the assignment, so a
+    timed-out run reported one node more than it explored. Counting `assign`
+    events is the only way to see it: the count lands on a multiple of the
+    check interval either way, so the reported number alone cannot tell the
+    two apart — 1,000 nodes against 999 assignments is the signature.
+
+    Needs a traced run that times out before the 20,000-event cap truncates,
+    so the budget is swept; the first stop is the first clock check at 1,000
+    nodes, which is comfortably inside the cap.
     """
-    b = _corpus_board(15)
-    # Propagation off, so the search does the work and the interval is 1000.
-    r = solve(b, Options(True, False, False, True), TraceRecorder(enabled=False),
-              timeout_s=0.3)
-    assert r.timed_out
-    assert r.metrics["nodes_explored"] % 1000 == 0, (
-        "the search stops at a clock check, which fires when nodes is a "
-        "multiple of the interval; an off-by-one leaves a remainder of 1")
+    b = _corpus_board(12)
+    opts = Options(True, False, False, True)  # propagation off: interval 1000
+    for i in range(1, 200):
+        r = solve(b, opts, TraceRecorder(enabled=True), timeout_s=i * 0.001)
+        nodes = r.metrics["nodes_explored"]
+        if r.timed_out and nodes > 0 and not r.trace.truncated:
+            assigns = sum(1 for e in r.trace.events if e.kind == "assign")
+            assert assigns == nodes, (
+                f"reported {nodes} nodes but made {assigns} assignments")
+            return
+    raise AssertionError("no budget produced a traced, untruncated timeout")
 
 
 def test_an_already_spent_budget_explores_nothing():
