@@ -18,7 +18,7 @@ METRIC_KEYS = {
     "nodes_explored", "backtracks", "cells_forced_by_propagation",
     "patterns_pruned", "patterns_remaining_after_presearch", "runtime_ms",
     "solved_by_propagation_alone", "percent_determined_presearch",
-    "conflicts", "presearch_ms",
+    "conflicts", "presearch_ms", "setup_ms",
 }
 
 
@@ -421,3 +421,74 @@ def test_presearch_ms_is_part_of_runtime_and_zero_without_propagation():
     assert with_prop["presearch_ms"] <= with_prop["runtime_ms"]
     no_prop = solve(b, OFF, TraceRecorder(enabled=False)).metrics
     assert no_prop["presearch_ms"] == 0.0
+
+
+def _corpus_board(n):
+    from kakurasu import corpus
+    p = corpus.load_all()[n][0]
+    return Board(p.n, p.rows, p.cols)
+
+
+def test_presearch_count_survives_a_timeout_in_propagation():
+    """A timed-out pre-search pass reports the cells it did force.
+
+    The fixpoint raises out of `presearch_forced, presearch_bad =
+    _propagate()`, so the assignment never happened and the count stayed 0
+    while `forced_total` — incremented per cell inside — kept the real
+    figure. The result claimed "91 cells settled by narrowing" and "0.0%
+    determined before search" from the same pass.
+
+    The budget is swept rather than fixed: the window is one fixpoint sweep
+    wide and its position depends on machine speed.
+    """
+    b = _corpus_board(15)
+    opts = Options(True, True, False, True)
+    for i in range(1, 80):
+        r = solve(b, opts, TraceRecorder(enabled=False), timeout_s=i * 0.0005)
+        m = r.metrics
+        if r.timed_out and m["cells_forced_by_propagation"] > 0:
+            assert m["percent_determined_presearch"] > 0, (
+                f"{m['cells_forced_by_propagation']} cells forced but "
+                f"{m['percent_determined_presearch']}% determined")
+            return
+    raise AssertionError("no budget landed inside the pre-search pass")
+
+
+def test_timeout_does_not_count_a_node_it_never_tried():
+    """`nodes` is incremented after the clock check, not before it.
+
+    Every timed-out run used to report one node more than it explored: the
+    raise happened between `nodes += 1` and the assignment.
+    """
+    b = _corpus_board(15)
+    # Propagation off, so the search does the work and the interval is 1000.
+    r = solve(b, Options(True, False, False, True), TraceRecorder(enabled=False),
+              timeout_s=0.3)
+    assert r.timed_out
+    assert r.metrics["nodes_explored"] % 1000 == 0, (
+        "the search stops at a clock check, which fires when nodes is a "
+        "multiple of the interval; an off-by-one leaves a remainder of 1")
+
+
+def test_an_already_spent_budget_explores_nothing():
+    b = _corpus_board(9)
+    r = solve(b, Options(True, False, False, True), TraceRecorder(enabled=False),
+              timeout_s=0.0)
+    assert r.timed_out
+    assert r.metrics["nodes_explored"] == 0
+    assert r.solution is None
+
+
+def test_setup_and_presearch_are_inside_runtime():
+    """The two phases before the first guess, both counted in runtime_ms.
+
+    They are reported separately because the UI labelled the whole of
+    runtime_ms "searching" — including on puzzles propagation settles with
+    zero nodes explored.
+    """
+    b = _corpus_board(9)
+    m = solve(b, Options(True, True, False, True),
+              TraceRecorder(enabled=False)).metrics
+    assert m["setup_ms"] > 0
+    assert m["setup_ms"] + m["presearch_ms"] <= m["runtime_ms"]
+    assert m["nodes_explored"] == 0, "9x9 is settled by propagation alone"

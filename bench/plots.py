@@ -55,6 +55,9 @@ def read(raw) -> list[dict]:
             r["runtime_ms"] = float(r["runtime_ms"])
             r["timed_out"] = r["timed_out"] == "True"
             r["solved"] = r["solved"] == "True"
+            # Absent in CSVs written before the column existed; those rows
+            # predate the split and are treated as having probed fully.
+            r["probe_complete"] = r.get("probe_complete", "True") != "False"
             rows.append(r)
     check(rows, raw)
     return rows
@@ -136,8 +139,15 @@ def solve_rate_plot(rows, path):
         if not sel:
             continue
         xs = list(sel)
-        # a run counts as solved only if it found a valid solution before timing out
-        ys = [100 * sum(r["solved"] and not r["timed_out"] for r in rs) / len(rs)
+        # A run counts as solved if it produced a grid that satisfies the
+        # clues. `solved` already requires that (bench.py validates the grid),
+        # so `and not timed_out` was not a second safeguard — it discarded a
+        # different outcome. SAT finds its grid and then spends up to 90% of
+        # its runtime probing for uniqueness; a run whose probing hit the
+        # limit has the answer in hand and was being scored a failure, against
+        # a backtracking series that has no probing phase to be cut short.
+        # `probe_complete` in the CSV is where that distinction lives now.
+        ys = [100 * sum(bool(r["solved"]) for r in rs) / len(rs)
               for rs in sel.values()]
         ax.plot(xs, ys, "-o", color=color, label=label, ms=4)
     _int_x(ax, rows)

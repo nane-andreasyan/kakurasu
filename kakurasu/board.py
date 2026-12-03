@@ -34,12 +34,30 @@ def compute_clues(grid: list[list[int]]) -> Board:
 
 
 def validate(board: Board, grid: list[list[int]]) -> ValidationResult:
+    """Check a grid against the clues. A grid that is not exactly n*n fails.
+
+    The shape check is the point of the function, not a precondition of it.
+    This is the guard that catches a malformed solver result (app.py's reveal
+    and solve paths, bench.py's `solved` column), so it has to reject the
+    malformed cases rather than assume them away. Pairing sums with clues by
+    ``zip`` alone made the worst case pass: ``[]`` yields no pairs, ``all([])``
+    is True, and an empty grid validated as a solved puzzle. Short rows are
+    the same bug one step down, and ragged rows used to raise IndexError out
+    of ``_col_sums``.
+    """
+    n = board.n
+    if len(grid) != n or any(len(row) != n for row in grid):
+        return ValidationResult(solved=False, row_ok=[], col_ok=[],
+                                row_sums=[], col_sums=[])
     row_sums = _row_sums(grid)
     col_sums = _col_sums(grid)
     row_ok = [s == t for s, t in zip(row_sums, board.rows)]
     col_ok = [s == t for s, t in zip(col_sums, board.cols)]
     return ValidationResult(
-        solved=all(row_ok) and all(col_ok),
+        # `len(board.rows) == n` is not guaranteed by the Board type, so the
+        # zips above could still be short; require one verdict per line.
+        solved=(len(row_ok) == n and len(col_ok) == n
+                and all(row_ok) and all(col_ok)),
         row_ok=row_ok,
         col_ok=col_ok,
         row_sums=row_sums,

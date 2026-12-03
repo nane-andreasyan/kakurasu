@@ -23,7 +23,7 @@ The server reloads itself when you edit the code. Set `PORT=8001` if 8000 is tak
 ## Tests
 
 ```
-.venv/bin/pytest                  # 118 Python tests
+.venv/bin/pytest                  # 126 Python tests
 node --test tests/*.test.js       # 34 JavaScript tests
 ```
 

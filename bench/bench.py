@@ -24,7 +24,6 @@ and the four redundant ones carry `duplicate_of` naming their twin.
 import argparse
 import csv
 import itertools
-import statistics
 import sys
 import uuid
 import time
@@ -41,9 +40,9 @@ TOGGLES = ("forward_check", "propagate", "white_first", "fewest_first")
 FIELDS = [
     "run_id", "timeout_s", "solver", "size", "instance", "seed_used", "difficulty",
     *TOGGLES, "duplicate_of",
-    "solved", "timed_out", "skipped", "repeats", "runtime_ms",
+    "solved", "timed_out", "probe_complete", "skipped", "repeats", "runtime_ms",
     "nodes", "backtracks", "cells_forced", "patterns_pruned", "presearch_ms",
-    "solved_by_propagation_alone",
+    "setup_ms", "solved_by_propagation_alone",
     "conflicts", "decisions", "propagations", "n_vars", "n_clauses",
     "encode_ms", "solve_ms", "probe_ms", "backend",
 ]
@@ -85,15 +84,28 @@ def _run_once(solver: str, opts: dict | None, puzzle, timeout: float) -> dict:
 
 
 def _row(solver, opts, puzzle, idx, timeout, repeats, run_id) -> dict:
+    """One CSV row per (solver, config, instance), from ONE of the repeats.
+
+    The row reports the median-runtime run in full — its flags and its
+    counters, not just its time. Taking ``statistics.median`` of the runtimes
+    while reading every other field off ``runs[0]`` produced a row that
+    described no single measurement: runtimes of 4.9, 5.0 and 5.1 s against a
+    5 s budget gave the median 5.0 s beside run 0's `timed_out` and run 0's
+    node counts. With an even number of repeats the lower of the two middle
+    runs is taken, because a real measurement is worth more here than the
+    average of two.
+    """
     runs = [_run_once(solver, opts, puzzle, timeout) for _ in range(repeats)]
-    first = runs[0]
-    m = first["m"]
+    chosen = sorted(runs, key=lambda r: r["m"]["runtime_ms"])[(len(runs) - 1) // 2]
+    m = chosen["m"]
     row = {f: "" for f in FIELDS}
     row.update(
         run_id=run_id, timeout_s=timeout, solver=solver, size=puzzle.n, instance=idx, seed_used=puzzle.seed_used,
         difficulty=puzzle.difficulty, skipped=False, repeats=repeats,
-        solved=first["solved"], timed_out=first["result"].timed_out,
-        runtime_ms=round(statistics.median(r["m"]["runtime_ms"] for r in runs), 4),
+        solved=chosen["solved"], timed_out=chosen["result"].timed_out,
+        # Backtracking has no probing phase, so it is vacuously complete.
+        probe_complete=m.get("probe_complete", True),
+        runtime_ms=round(m["runtime_ms"], 4),
     )
     if opts:
         row.update(opts, duplicate_of=duplicate_of(opts))
@@ -107,6 +119,7 @@ def _row(solver, opts, puzzle, idx, timeout, repeats, run_id) -> dict:
                    cells_forced=m["cells_forced_by_propagation"],
                    patterns_pruned=m["patterns_pruned"],
                    presearch_ms=round(m["presearch_ms"], 4),
+                   setup_ms=round(m["setup_ms"], 4),
                    solved_by_propagation_alone=m["solved_by_propagation_alone"])
     else:
         row.update(conflicts=m["conflicts"], decisions=m["decisions"],
@@ -181,7 +194,8 @@ def main() -> None:
     ap.add_argument("--timeout", type=float, default=5)
     ap.add_argument("--configs", default="all", choices=["all", "default", "sat"])
     ap.add_argument("--repeats", type=int, default=1,
-                    help="solve each instance this many times; report median runtime")
+                    help="solve each instance this many times; report the "
+                         "median-runtime run (its flags and counters too)")
     ap.add_argument("--out", default="results/raw.csv")
     a = ap.parse_args()
     t0 = time.perf_counter()

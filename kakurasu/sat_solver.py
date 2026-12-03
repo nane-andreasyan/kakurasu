@@ -27,10 +27,24 @@ Trace event kinds and their payload keys (one kind, one shape):
 ======================  ====================================================
 
 Every run ends with exactly one ``done``. On an unsatisfiable board there is
-no ``probe`` event. If ``timeout_s`` expires, the deadline is checked between
-probes only (the initial solve is not interruptible on every backend), so a
-timed-out run has fewer than n*n ``probe`` events and ``timed_out`` is True;
-the solution is still returned.
+no ``probe`` event.
+
+How ``timeout_s`` behaves, exactly, because it is not a hard limit:
+
+* The deadline is **tested** after encoding, after the initial solve, and
+  before each probe. It is never tested *during* any of those three, so a run
+  overshoots by at most one of them.
+* The initial ``solver.solve()`` is uninterruptible. PySAT exposes
+  ``interrupt()`` only on Glucose and MiniSat; CaDiCaL, the preferred
+  backend, raises NotImplementedError for limited solving. So a single solve
+  that outruns the budget runs to completion, and the overshoot is reported
+  rather than prevented.
+* ``timed_out`` means "the budget expired at some point during this run". It
+  is set even when probing is off, and even when the solution was found
+  before the deadline. ``metrics["probe_complete"]`` is the separate
+  question of whether all n*n cells were probed, so a caller can tell a run
+  that never got its grid from one that got the grid and ran out of time
+  proving it unique.
 """
 from __future__ import annotations
 
@@ -106,7 +120,11 @@ def _make_solver(clauses):
 
 def _metrics(*, encode_ms=0.0, solve_ms=0.0, probe_ms=0.0, start, conflicts=0,
              decisions=0, propagations=0, n_vars=0, n_clauses=0, forced=0,
-             backend=""):
+             backend="", probe_complete=True):
+    """``probe_complete`` is False only when probing was cut short by the
+    deadline. Probing is the dominant cost at the top of the range (90% of
+    runtime at 15x15), so "found a grid" and "finished proving it unique"
+    are different outcomes and must not collapse into one timed-out flag."""
     return {
         "encode_ms": encode_ms,
         "solve_ms": solve_ms,
@@ -119,6 +137,7 @@ def _metrics(*, encode_ms=0.0, solve_ms=0.0, probe_ms=0.0, start, conflicts=0,
         "n_clauses": n_clauses,
         "cells_forced_by_probing": forced,
         "backend": backend,
+        "probe_complete": probe_complete,
     }
 
 
@@ -130,6 +149,9 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
     tracing = recorder.enabled
     deadline = None if timeout_s is None else start + timeout_s
 
+    def expired() -> bool:
+        return deadline is not None and time.perf_counter() >= deadline
+
     cnf, _ = build_cnf(board, recorder)
     encode_ms = (time.perf_counter() - start) * 1000.0
     n_clauses = len(cnf.clauses)
@@ -138,6 +160,21 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
              f"All {2 * n} clues are encoded: {cnf.n_vars} variables and "
              f"{n_clauses} clauses. Any assignment satisfying every clause is a "
              f"valid solution.")
+
+    # Encoding alone can outlast a short budget, and the solve that follows is
+    # uninterruptible (see the module docstring), so this is the last moment
+    # the deadline can still mean anything. Starting a solve we already know
+    # we have no time for would guarantee the overshoot we are trying to bound.
+    if expired():
+        if tracing:
+            emit("done", {"solved": False, "timed_out": True, "cells_forced": 0},
+                 "The time limit ran out while the clues were still being "
+                 "encoded, so the solver was never run.")
+        return SatResult(None,
+                         _metrics(start=start, encode_ms=encode_ms,
+                                  n_vars=cnf.n_vars, n_clauses=n_clauses,
+                                  probe_complete=False),
+                         recorder.finish(), True)
 
     backend, solver = _make_solver(cnf.clauses)
     try:
@@ -160,17 +197,30 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
                  + f" after {conflicts} conflicts and {decisions} decisions; "
                  "its internal search path is not observable.")
 
+        # The solve itself cannot be interrupted, so the budget is checked on
+        # the way out instead. This runs whether or not probing is on: with
+        # `probe=False` the loop below never executes, and reading the clock
+        # only inside it meant a `probe=False` call could never report a
+        # timeout at all. /api/puzzle/reveal is exactly such a call, so its
+        # timeout_s was a dead parameter.
+        timed_out = expired()
+
         common = dict(start=start, encode_ms=encode_ms, solve_ms=solve_ms,
                       conflicts=conflicts, decisions=decisions,
                       propagations=propagations, n_vars=cnf.n_vars,
                       n_clauses=n_clauses, backend=backend)
         if not sat:
             if tracing:
-                emit("done", {"solved": False, "timed_out": False,
+                emit("done", {"solved": False, "timed_out": timed_out,
                               "cells_forced": 0},
                      "No arrangement of shaded cells satisfies every clue, so "
-                     "the puzzle has no solution.")
-            return SatResult(None, _metrics(**common), recorder.finish(), False)
+                     "the puzzle has no solution."
+                     + (" The time limit had already passed, but the answer is "
+                        "complete and does not depend on it." if timed_out else ""))
+            # An UNSAT answer is a proof, not a partial result: nothing was
+            # left unprobed, so probing is vacuously complete.
+            return SatResult(None, _metrics(**common), recorder.finish(),
+                             timed_out)
 
         model = solver.get_model()
         value = {abs(l): l > 0 for l in model}
@@ -179,15 +229,16 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
 
         forced = 0
         probe_ms = 0.0
-        timed_out = False
+        probe_complete = True
         if probe:
             t1 = time.perf_counter()
             for r in range(1, n + 1):
-                if timed_out:
+                if not probe_complete:
                     break
                 for c in range(1, n + 1):
-                    if deadline is not None and time.perf_counter() >= deadline:
+                    if expired():
                         timed_out = True
+                        probe_complete = False
                         break
                     v = _var(n, r, c)
                     shaded = solution[r - 1][c - 1] == 1
@@ -211,9 +262,10 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
             emit("done", {"solved": True, "timed_out": timed_out,
                           "cells_forced": forced},
                  f"{forced} of {n * n} cells were proven forced by probing"
-                 + (" before the time limit." if timed_out else "."))
+                 + (" before the time limit." if not probe_complete else "."))
         return SatResult(solution,
-                         _metrics(**common, probe_ms=probe_ms, forced=forced),
+                         _metrics(**common, probe_ms=probe_ms, forced=forced,
+                                  probe_complete=probe_complete),
                          recorder.finish(), timed_out)
     finally:
         solver.delete()

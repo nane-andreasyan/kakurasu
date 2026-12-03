@@ -71,6 +71,15 @@ from kakurasu.board import Board, max_clue
 from kakurasu.patterns import patterns_for
 from kakurasu.trace import Trace, TraceRecorder
 
+# How often the search reads the clock, in nodes. The check fires when
+# `nodes % interval == 0`, so it fires on the first node too: a deadline that
+# has already passed stops the search instead of letting a short one run to
+# completion without ever looking.
+#
+# The interval bounds the overshoot at `interval` nodes of work. A node here
+# measures a flat ~2 us from 8x8 to 15x15, so 1000 nodes is ~2 ms — far below
+# any timeout worth setting, and reading the clock every node instead would
+# cost ~2% of runtime (perf_counter is ~41 ns) to save that 2 ms.
 _CLOCK_CHECK_INTERVAL = 1000
 # With propagation on, a single node drags a whole fixpoint sweep over all 2n
 # domains behind it, so 1000 nodes between clock reads can be many seconds of
@@ -136,7 +145,8 @@ def _remaining(row_domains, col_domains):
     return sum(len(d) for d in row_domains) + sum(len(d) for d in col_domains)
 
 
-def _unsatisfiable_result(board, options, row_domains, col_domains, reason, recorder, start):
+def _unsatisfiable_result(board, options, row_domains, col_domains, reason,
+                          recorder, start, setup_ms):
     if recorder.enabled:
         # Same payload shape as the main path's init/exhausted: one event kind
         # means one set of keys, so a consumer never has to guard a lookup.
@@ -149,7 +159,8 @@ def _unsatisfiable_result(board, options, row_domains, col_domains, reason, reco
         recorder.emit("exhausted", {"nodes": 0, "timed_out": False}, reason)
     return SolveResult(
         solution=None,
-        metrics=_metrics(start=start, remaining=_remaining(row_domains, col_domains)),
+        metrics=_metrics(start=start, setup_ms=setup_ms,
+                         remaining=_remaining(row_domains, col_domains)),
         trace=recorder.finish(),
         timed_out=False,
     )
@@ -167,8 +178,9 @@ def _metrics(
     percent_presearch=0.0,
     conflicts=0,
     presearch_ms=0.0,
+    setup_ms=0.0,
 ):
-    """The ten metric keys every result carries, on every path.
+    """The eleven metric keys every result carries, on every path.
 
     ``conflicts`` counts the branches that broke a clue outright — the guess
     was made, a line was left with no shading that fits, and the branch died
@@ -179,10 +191,16 @@ def _metrics(
     signal, which is why the metrics table needed a real conflict count to
     put a percentage against SAT's conflicts-per-decision.
 
-    ``presearch_ms`` is the time in the pre-search propagation pass alone, so
-    the table can compare the share of each solver's own runtime spent on
-    inference before any search — against SAT's encoding time. The old row
-    compared a percentage of *cells* with a percentage of *milliseconds*.
+    ``setup_ms`` and ``presearch_ms`` are the two phases that run before the
+    first guess: building each line's pattern domains, and the pre-search
+    propagation fixpoint. Both are inside ``runtime_ms``, which is why they
+    have to be reported separately — the UI labelled the whole of
+    ``runtime_ms`` "searching", and on a puzzle propagation settles outright
+    that label covers a run with ``nodes_explored == 0``, where about 80% of
+    the time is domain building and none of it is search.
+
+    Together they are the counterpart of SAT's ``encode_ms``: everything each
+    approach does before it starts guessing.
 
     ``forced`` and ``pruned`` are both *cumulative work* counters, not net
     counts of the final state: ``forced`` counts cells propagation decided
@@ -207,6 +225,7 @@ def _metrics(
         "percent_determined_presearch": percent_presearch,
         "conflicts": conflicts,
         "presearch_ms": presearch_ms,
+        "setup_ms": setup_ms,
     }
 
 
@@ -220,9 +239,12 @@ def solve(
     n = board.n
     # 1-indexed clue lookups are done as clue[i-1]; masks use bit (pos-1).
     row_domains, col_domains, empty_reason = _build_domains(board)
+    # Inside runtime_ms, and not search: at 15x15 this alone is ~25 ms, and on
+    # a puzzle propagation settles outright it is most of the run.
+    setup_ms = (time.perf_counter() - start) * 1000.0
     if empty_reason is not None:
         return _unsatisfiable_result(board, options, row_domains, col_domains,
-                                     empty_reason, recorder, start)
+                                     empty_reason, recorder, start, setup_ms)
 
     # Propagation is defined over filtered domains, so it implies filtering.
     propagating = options.propagate
@@ -515,10 +537,18 @@ def solve(
         # Inside its own timeout guard: on a large board one fixpoint pass can
         # outlast a short deadline all by itself.
         _t0 = time.perf_counter()
+        _forced_before = forced_total
         try:
             presearch_forced, presearch_bad = _propagate()
         except _Timeout:
             timed_out = True
+            # The raise skips the assignment above, so `presearch_forced`
+            # would keep its initial 0 while `forced_total` — a nonlocal the
+            # fixpoint already incremented per cell — kept the real count.
+            # A timed-out run then reported "91 cells settled by narrowing"
+            # next to "0.0% determined before search", from the same pass.
+            # The delta is what this pass actually forced, partial or not.
+            presearch_forced = forced_total - _forced_before
         # Timed on both paths: a pass that ran out of time still consumed the
         # time, and reporting 0 there would flatter the configuration most
         # likely to be slow.
@@ -575,10 +605,16 @@ def solve(
                 )
             emit("select_cell", {"row": r + 1, "col": c + 1}, explain)
         for value in values:
-            nodes += 1
+            # Checked BEFORE the node is counted. Incrementing first meant the
+            # raise happened after `nodes += 1` but before the value was ever
+            # tried, so every timed-out run reported one node it never
+            # explored. Checking at nodes % interval == 0 also fires on the
+            # very first node, which is what makes an already-expired deadline
+            # stop a search instead of starting one.
             if deadline is not None and nodes % clock_interval == 0:
                 if time.perf_counter() >= deadline:
                     raise _Timeout
+            nodes += 1
             mark = len(trail)
             if tracing:
                 emit(
@@ -680,6 +716,7 @@ def solve(
         percent_presearch=(100.0 * presearch_forced / (n * n)) if n else 0.0,
         conflicts=conflicts,
         presearch_ms=presearch_ms,
+        setup_ms=setup_ms,
     )
     return SolveResult(
         solution=[row[:] for row in grid] if solved else None,

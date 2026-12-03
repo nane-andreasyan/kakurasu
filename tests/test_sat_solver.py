@@ -1,5 +1,6 @@
 import itertools
 
+from kakurasu import corpus
 from kakurasu.board import Board, compute_clues, validate
 from kakurasu.sat_solver import build_cnf, count_solutions, solve
 from kakurasu.trace import TraceRecorder
@@ -74,7 +75,7 @@ def test_trace_has_one_encode_event_per_clue_plus_probes():
 def test_metrics_keys_present_on_every_path():
     keys = {"encode_ms", "solve_ms", "probe_ms", "runtime_ms", "conflicts",
             "decisions", "propagations", "n_vars", "n_clauses",
-            "cells_forced_by_probing", "backend"}
+            "cells_forced_by_probing", "backend", "probe_complete"}
     unsat = solve(Board(n=4, rows=(11, 0, 0, 0), cols=(0, 0, 0, 0)),
                   TraceRecorder(enabled=False))
     b = compute_clues(G4)
@@ -109,8 +110,56 @@ def test_build_cnf_records_and_no_variable_collisions():
     assert max(abs(l) for c in cnf.clauses for l in c) <= cnf.n_vars
 
 
-def test_timeout_stops_probing_but_keeps_solution():
+def test_a_spent_budget_stops_before_the_uninterruptible_solve():
+    """With no time left after encoding, the solver is never started.
+
+    The solve cannot be interrupted (PySAT exposes interrupt() only on
+    Glucose and MiniSat; CaDiCaL, the preferred backend, refuses limited
+    solving), so the moment after encoding is the last one at which the
+    deadline can still prevent an overshoot rather than just report it.
+    """
     b = compute_clues(G4)
     r = solve(b, TraceRecorder(enabled=True), probe=True, timeout_s=0.0)
-    assert r.timed_out and r.solution is not None
+    assert r.timed_out
+    assert r.solution is None
+    assert r.metrics["probe_complete"] is False
+    assert r.metrics["solve_ms"] == 0.0
     assert [e.kind for e in r.trace.events][-1] == "done"
+
+
+def test_timeout_during_probing_keeps_the_solution():
+    """A budget that expires mid-probe still yields the grid.
+
+    Sized with wide margins rather than a fake clock: at 15x15 encoding plus
+    the solve is ~210 ms and probing a further ~1960 ms, so a 1 s budget lands
+    inside probing with roughly 5x headroom below and 2x above.
+    """
+    p = corpus.load_all()[15][0]
+    b = Board(p.n, p.rows, p.cols)
+    r = solve(b, TraceRecorder(enabled=False), probe=True, timeout_s=1.0)
+    assert r.solution is not None, "the grid was found before the deadline"
+    assert validate(b, r.solution).solved
+    assert r.timed_out
+    assert r.metrics["probe_complete"] is False
+    assert r.metrics["cells_forced_by_probing"] < b.n * b.n
+
+
+def test_probe_off_still_reports_a_blown_budget():
+    """`probe=False` reads the clock too.
+
+    The deadline used to be consulted only inside the probe loop, so a call
+    with probing off could never report a timeout however long it ran.
+    /api/puzzle/reveal is exactly such a call, which made its timeout_s a
+    dead parameter.
+
+    The budget is set to outlast encoding (~3 ms at 15x15) but not the solve
+    (~205 ms), so the check being exercised is the one after the solve, not
+    the bail-out before it.
+    """
+    p = corpus.load_all()[15][0]
+    b = Board(p.n, p.rows, p.cols)
+    r = solve(b, TraceRecorder(enabled=False), probe=False, timeout_s=0.05)
+    assert r.solution is not None, "the solve runs to completion once started"
+    assert r.timed_out
+    assert r.metrics["probe_ms"] == 0.0
+    assert r.metrics["probe_complete"] is True, "nothing was cut short"
