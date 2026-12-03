@@ -47,7 +47,7 @@ export function initRules(panel) {
   const { rowText, colText, clues } = exampleArithmetic();
   const frag = document.createDocumentFragment();
 
-  frag.append(el('h2', 'How Kakurasu works'));
+  frag.append(el('h2', 'How Kakurasu works', 'section-title'));
   frag.append(el('p', 'You are given a square grid with a number beside every row and under every column. '
     + 'Your job is to shade some cells so that every one of those numbers is matched exactly.'));
 
@@ -81,7 +81,7 @@ export function initRules(panel) {
   frag.append(el('h4', 'Columns (top to bottom, using row positions)'));
   frag.append(list(colText.map((t, i) => [`Column ${i + 1}:`, t])));
 
-  const callout = el('p', undefined, 'rules-callout');
+  const callout = el('p', undefined, 'callout');
   callout.append(
     el('strong', 'Look at the shaded cell in row 1, column 4. '),
     document.createTextNode('It adds 4 to row 1 (its column position) but only 1 to column 4 '

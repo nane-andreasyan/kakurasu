@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kakurasu Solver Walkthrough</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="walkthrough.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="site-home" href="/">Kakurasu</a>
+    <a class="site-link" href="/" target="_blank" rel="noopener">Open original app ↗</a>
+  </header>
+  <main id="main" class="site-main">
+    <div class="site-intro">
+      <h1>How the solvers think</h1>
+      <p>Follow one 4 × 4 puzzle through backtracking and SAT, one decision at a time.</p>
+    </div>
+
+    <nav class="mode-nav" aria-label="Walkthrough chapters">
+      <button type="button" data-chapter="0" aria-current="step" disabled>Backtracking</button>
+      <button type="button" data-chapter="1" disabled>SAT</button>
+    </nav>
+    <p id="lesson-status" role="status">Loading solver traces…</p>
+
+    <section id="lesson" aria-labelledby="lesson-title" hidden>
+      <div class="card split-panel">
+        <div class="board-panel">
+          <h2>Example puzzle</h2>
+          <div id="lesson-board" class="grid-wrap solver-grid"></div>
+          <ul class="legend" aria-label="Cell marks" role="list">
+            <li><span class="key key-unset" aria-hidden="true"></span> Undecided</li>
+            <li><span class="key key-white" aria-hidden="true"></span> Empty</li>
+            <li><span class="key key-on" aria-hidden="true">3</span> Shaded</li>
+            <li><span class="key key-forced" aria-hidden="true"></span> Forced</li>
+          </ul>
+          <div id="lesson-backtracking-config" class="lesson-backtracking-config" hidden>
+            <h3>Backtracking settings</h3>
+            <dl>
+              <div><dt>Forward checking</dt><dd>On</dd></div>
+              <div><dt>Propagation</dt><dd>Off</dd></div>
+              <div><dt>White first</dt><dd>Off · shaded first</dd></div>
+              <div><dt>Fewest first</dt><dd>Off · row by row</dd></div>
+            </dl>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <p id="lesson-count" class="lesson-count"></p>
+          <div id="lesson-explanation" aria-live="polite" aria-atomic="true">
+            <h2 class="section-title" id="lesson-title"></h2>
+            <p id="lesson-copy"></p>
+            <div id="lesson-patterns" class="callout lesson-patterns" hidden>
+              <h3 id="lesson-pattern-label"></h3>
+              <ul id="lesson-pattern-list"></ul>
+            </div>
+            <div id="lesson-formula" class="callout lesson-patterns lesson-formula" hidden>
+              <h3 id="lesson-formula-label"></h3>
+              <p id="lesson-equation"></p>
+              <ul id="lesson-formula-rows"></ul>
+            </div>
+            <p id="lesson-detail" class="callout lesson-detail" hidden></p>
+          </div>
+          <section id="lesson-cdcl" class="callout lesson-patterns lesson-cdcl" aria-labelledby="lesson-cdcl-title" hidden>
+            <h3 id="lesson-cdcl-title">How CDCL searches</h3>
+            <p>CDCL stands for conflict-driven clause learning. It uses contradictions to narrow the rest of the search.</p>
+            <ol>
+              <li><strong>Decide.</strong> Try a value for an undecided variable.</li>
+              <li><strong>Propagate.</strong> If a rule can only be satisfied one way, assign the value it requires. Repeat until no more values are forced or a rule is contradicted.</li>
+              <li><strong>Learn.</strong> Trace the contradiction back to the assignments that caused it and record a rule that prevents that combination from recurring.</li>
+              <li><strong>Jump back.</strong> Undo enough decisions for the learned rule to force a new value. This can skip several decision levels.</li>
+            </ol>
+            <p><strong>Example of a rule the solver could learn.</strong> Cells 1 and 2 in row 1 cannot both be empty. If they were, the remaining weights, 3 and 4, could never make 5.</p>
+            <p id="lesson-cdcl-stats"></p>
+          </section>
+          <p id="lesson-sat-note" class="lesson-sat-note" hidden>The solver reports how many decisions and conflicts it encountered. Its internal decision sequence is unavailable to the walkthrough.</p>
+        </div>
+      </div>
+
+      <div class="lesson-controls" role="group" aria-label="Walkthrough controls">
+        <button type="button" id="lesson-prev" class="btn">← Previous</button>
+        <button type="button" id="lesson-next" class="btn primary">Next step →</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="walkthrough.js"></script>
+</body>
+</html>
