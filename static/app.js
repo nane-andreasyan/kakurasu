@@ -12,6 +12,7 @@ import { initRules } from './rules.js';
 import {
   initialState, applyEvent, stateAt, buildCheckpoints,
   traceBanner, gapBefore, panelStatus, panelStatusText, fmt, num, shareLine,
+  satSummaryText,
 } from './playback.js';
 
 /* ---------- tabs ---------- */
@@ -605,10 +606,16 @@ function initSolver() {
   // solution it finds and never checks whether a second exists; SAT then
   // probes all n*n cells to prove uniqueness. At 15x15 that probing is 90% of
   // SAT's runtime, so counting it here would not compare the same task — it
-  // is the same conflation the benchmark's solve-rate chart had. Subtracting
-  // from runtime_ms rather than adding encode_ms + solve_ms keeps the solver
-  // construction, which is real work on the way to a solution.
-  const satToSolutionMs = (sat) => minusPhase(sat.runtime_ms, sat.probe_ms);
+  // is the same conflation the benchmark's charts had.
+  //
+  // The server stamps this at the moment the grid is in hand, so prefer its
+  // figure: the benchmark's `to_solution_ms` column is the same quantity
+  // measured the same way, and two definitions of one number is how the
+  // charts and this table came to disagree in the first place. Deriving it is
+  // the fallback for a server too old to send the key.
+  const satToSolutionMs = (sat) => (Number.isFinite(num(sat.to_solution_ms))
+    ? num(sat.to_solution_ms)
+    : minusPhase(sat.runtime_ms, sat.probe_ms));
   // Building the backend with the clauses is timed by neither encode_ms nor
   // solve_ms, and at 5x5 it is most of the run (0.7 ms against 0.2 ms for the
   // other two together). Deriving it keeps the row's arithmetic true: without
@@ -708,48 +715,11 @@ function initSolver() {
   }
 
   function satSummary(panel, resp, n) {
-    const m = resp.metrics;
-    const free = n * n - m.cells_forced_by_probing;
-    // "Solved by ..." used to open every summary, including the one for clues
-    // the solver had just proved contradictory. btSummary has always had this
-    // branch; this side did not. Only reachable with hand-made clues, since
-    // the corpus and the generator both only ever produce solvable boards.
-    if (!resp.solution && !resp.timed_out && !resp.invalid) {
-      panel.summaryEl.textContent =
-        `${backendName(m.backend)} proved these clues contradictory: no `
-        + 'arrangement of shaded cells satisfies all of them at once, so this '
-        + 'puzzle has no solution. Reaching that took '
-        + `${fmt(m.conflicts)} dead ends and ${fmt(m.decisions)} guesses.`;
-      panel.summaryEl.classList.remove('bad');
-      return;
-    }
-    let text = `Solved by ${backendName(m.backend)}. ${fmt(m.cells_forced_by_probing)} of `
-      + `${fmt(n * n)} cells are pinned down by the logic alone. Along the way it hit `
-      + `${fmt(m.conflicts)} dead ends and made ${fmt(m.decisions)} guesses.`;
-    if (m.conflicts === 0 && m.decisions === 0) {
-      text += ' This one needed no guessing at all — that is this small puzzle being easy, '
-        + 'not the approach being magic: a typical 6×6 takes 57 dead ends and a typical '
-        + '9×9 takes 570.';
-    }
-    // Spec 7.3: on a unique puzzle every cell is forced. A free cell is a real
-    // defect and the UI must say so loudly rather than quietly showing n^2-1.
-    const bad = resp.invalid || (free > 0 && !resp.timed_out && resp.solution);
-    if (resp.invalid) {
-      text += ' ⚠ INVALID: the solver returned a grid that does not satisfy the clues, so '
-        + 'it is not shown. This is a solver defect.';
-    } else if (bad) {
-      text += ` ⚠ ${fmt(free)} cells are NOT forced, so this puzzle has more than one `
-        + 'solution. That is a generator defect, not a display quirk.';
-    } else if (resp.timed_out && m.probe_complete === false) {
-      text += ` Probing hit the ${SOLVE_TIMEOUT_S}s limit, so not every cell was tested.`;
-    } else if (resp.timed_out) {
-      // The budget expired, but probing finished: the grid and the uniqueness
-      // check are both complete. Saying "not every cell was tested" here
-      // would be false. The solve itself cannot be interrupted, so overrunning
-      // and still finishing is a normal outcome, not a failure.
-      text += ` It ran past the ${SOLVE_TIMEOUT_S}s limit — the solve cannot be `
-        + 'interrupted once started — but finished, so this result is complete.';
-    }
+    // All the wording and every branch live in playback.js, where node can
+    // test them without a DOM — including the no-grid cases a browser almost
+    // never shows, which are the ones that were wrong.
+    const { text, bad } = satSummaryText(
+      resp, n, backendName(resp.metrics.backend), SOLVE_TIMEOUT_S);
     panel.summaryEl.textContent = text;
     panel.summaryEl.classList.toggle('bad', bad);
   }

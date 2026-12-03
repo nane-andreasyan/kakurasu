@@ -340,6 +340,71 @@ export const fmt = (n) => (Number.isFinite(num(n))
   : '—');
 
 /**
+ * The SAT panel's closing sentence, as { text, bad }.
+ *
+ * A pure function so the no-grid cases can be tested; they are the ones that
+ * were wrong, and they are the ones a browser almost never shows. The order
+ * of the branches is the whole content: **every path that produced no grid
+ * must be taken before the one that opens "Solved by"**. That opener used to
+ * be unconditional, then guarded by `!timed_out`, which still let a run that
+ * timed out before solving announce itself as solved.
+ *
+ * `backend` is the display name, `limit` the timeout in seconds.
+ */
+export function satSummaryText(resp, n, backend, limit) {
+  const m = resp.metrics || {};
+  const cells = n * n;
+  const free = cells - num(m.cells_forced_by_probing);
+  const lead = `${fmt(m.conflicts)} dead ends and ${fmt(m.decisions)} guesses`;
+
+  if (resp.invalid) {
+    return { bad: true, text:
+      `${backend} returned a grid that does not satisfy the clues, so it is `
+      + 'not shown. ⚠ This is a solver defect.' };
+  }
+  if (!resp.solution) {
+    if (resp.timed_out) {
+      return { bad: false, text:
+        `No grid: the ${limit}s limit ran out before ${backend} finished `
+        + 'solving, so it is unknown whether this puzzle has a solution. '
+        + `It got as far as ${lead}.` };
+    }
+    return { bad: false, text:
+      `${backend} proved these clues contradictory: no arrangement of shaded `
+      + 'cells satisfies all of them at once, so this puzzle has no solution. '
+      + `Reaching that took ${lead}.` };
+  }
+
+  let text = `Solved by ${backend}. ${fmt(m.cells_forced_by_probing)} of `
+    + `${fmt(cells)} cells are pinned down by the logic alone. Along the way `
+    + `it hit ${lead.replace(' and ', ' and made ')}.`;
+  if (num(m.conflicts) === 0 && num(m.decisions) === 0) {
+    text += ' This one needed no guessing at all — that is this small puzzle '
+      + 'being easy, not the approach being magic: a typical 6×6 takes 57 dead '
+      + 'ends and a typical 9×9 takes 570.';
+  }
+  // Spec 7.3: on a unique puzzle every cell is forced. A free cell is a real
+  // defect, but only a claim worth making when probing actually finished.
+  if (m.probe_complete === false) {
+    return { bad: false, text: text
+      + ` Probing hit the ${limit}s limit, so not every cell was tested.` };
+  }
+  if (free > 0) {
+    return { bad: true, text: text
+      + ` ⚠ ${fmt(free)} cells are NOT forced, so this puzzle has more than `
+      + 'one solution. That is a generator defect, not a display quirk.' };
+  }
+  if (resp.timed_out) {
+    // Budget blown, yet grid and uniqueness check both complete: the solve
+    // cannot be interrupted once started, so this is a normal outcome.
+    return { bad: false, text: text
+      + ` It ran past the ${limit}s limit — the solve cannot be interrupted `
+      + 'once started — but finished, so this result is complete.' };
+  }
+  return { bad: false, text };
+}
+
+/**
  * A count and its share of a total, as one sentence:
  * "11 guesses broke a clue — 12.0% of every guess it tried".
  *

@@ -120,11 +120,19 @@ def _make_solver(clauses):
 
 def _metrics(*, encode_ms=0.0, solve_ms=0.0, probe_ms=0.0, start, conflicts=0,
              decisions=0, propagations=0, n_vars=0, n_clauses=0, forced=0,
-             backend="", probe_complete=True):
+             backend="", probe_complete=True, to_solution_ms=None):
     """``probe_complete`` is False only when probing was cut short by the
     deadline. Probing is the dominant cost at the top of the range (90% of
     runtime at 15x15), so "found a grid" and "finished proving it unique"
-    are different outcomes and must not collapse into one timed-out flag."""
+    are different outcomes and must not collapse into one timed-out flag.
+
+    ``to_solution_ms`` is the elapsed time at the moment the grid was in
+    hand, or None if no grid was produced. It is the only field that answers
+    "did this run get an answer inside its budget": ``timed_out`` says the
+    budget expired somewhere, and ``probe_complete`` cannot tell a solve that
+    overran from probing that was cut short, because an overrun solve makes
+    the first probe abort immediately and so clears the flag too.
+    """
     return {
         "encode_ms": encode_ms,
         "solve_ms": solve_ms,
@@ -138,6 +146,7 @@ def _metrics(*, encode_ms=0.0, solve_ms=0.0, probe_ms=0.0, start, conflicts=0,
         "cells_forced_by_probing": forced,
         "backend": backend,
         "probe_complete": probe_complete,
+        "to_solution_ms": to_solution_ms,
     }
 
 
@@ -226,6 +235,11 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
         value = {abs(l): l > 0 for l in model}
         solution = [[1 if value.get(_var(n, r, c), False) else 0
                      for c in range(1, n + 1)] for r in range(1, n + 1)]
+        # Stamped here, with the grid in hand and before any probing. This is
+        # what a caller must compare against its budget to ask "did it answer
+        # in time"; runtime_ms includes probing, which backtracking has no
+        # counterpart for.
+        to_solution_ms = (time.perf_counter() - start) * 1000.0
 
         forced = 0
         probe_ms = 0.0
@@ -258,6 +272,13 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
                                 "still has a solution, so this cell is free "
                                 "and the puzzle is not unique."))
             probe_ms = (time.perf_counter() - t1) * 1000.0
+            # The loop tests the deadline BEFORE each probe, so an overrun
+            # caused by the last one has no next iteration to notice it. One
+            # test on the way out closes that: probing finished, so
+            # probe_complete stays True, but the budget is still blown and
+            # saying otherwise would be a false clean bill of health.
+            if expired():
+                timed_out = True
         if tracing:
             emit("done", {"solved": True, "timed_out": timed_out,
                           "cells_forced": forced},
@@ -265,7 +286,8 @@ def solve(board: Board, recorder: TraceRecorder, probe: bool = True,
                  + (" before the time limit." if not probe_complete else "."))
         return SatResult(solution,
                          _metrics(**common, probe_ms=probe_ms, forced=forced,
-                                  probe_complete=probe_complete),
+                                  probe_complete=probe_complete,
+                                  to_solution_ms=to_solution_ms),
                          recorder.finish(), timed_out)
     finally:
         solver.delete()

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   initialState, applyEvent, applyAll, stateAt, buildCheckpoints,
   traceBanner, panelStatus, panelStatusText, gapBefore, fmt, num, shareLine,
+  satSummaryText,
 } from '../static/playback.js';
 
 /* ------------------------------------------------------------------ *
@@ -335,4 +336,77 @@ test('shareLine falls back to a dash when either value is absent', () => {
   assert.equal(shareLine(undefined, 92, CONFLICT_WORDS), '—');
   assert.equal(shareLine(11, undefined, CONFLICT_WORDS), '—');
   assert.equal(shareLine(null, null, CONFLICT_WORDS), '—');
+});
+
+
+const satResp = (over = {}) => ({
+  solution: [[1, 0], [0, 1]],
+  timed_out: false,
+  invalid: false,
+  metrics: { backend: 'Cadical153', conflicts: 7, decisions: 20,
+             cells_forced_by_probing: 4, probe_complete: true, ...over.metrics },
+  ...over,
+});
+
+test('satSummaryText never says "Solved" when there is no grid', () => {
+  // The case that shipped broken twice: the opener was unconditional, then
+  // guarded by !timed_out, which still let a run that timed out BEFORE
+  // solving announce itself as solved.
+  const out = satSummaryText(
+    satResp({ solution: null, timed_out: true,
+              metrics: { backend: 'Cadical153', conflicts: 0, decisions: 0,
+                         cells_forced_by_probing: 0, probe_complete: false } }),
+    2, 'CaDiCaL', 10);
+  assert.ok(!out.text.includes('Solved'), out.text);
+  assert.match(out.text, /No grid/);
+  assert.match(out.text, /unknown whether this puzzle has a solution/);
+});
+
+test('satSummaryText reports an unsatisfiable board as proved, not solved', () => {
+  const out = satSummaryText(satResp({ solution: null }), 2, 'CaDiCaL', 10);
+  assert.ok(!out.text.includes('Solved by'), out.text);
+  assert.match(out.text, /proved these clues contradictory/);
+  assert.equal(out.bad, false);
+});
+
+test('satSummaryText flags an invalid grid as a defect', () => {
+  const out = satSummaryText(satResp({ invalid: true }), 2, 'CaDiCaL', 10);
+  assert.equal(out.bad, true);
+  assert.match(out.text, /does not satisfy the clues/);
+});
+
+test('satSummaryText does not cry "not unique" when probing was cut short', () => {
+  // Unprobed cells are unknown, not free. Claiming a generator defect from
+  // them would be a false alarm on every timed-out run.
+  const out = satSummaryText(
+    satResp({ timed_out: true,
+              metrics: { backend: 'Cadical153', conflicts: 7, decisions: 20,
+                         cells_forced_by_probing: 1, probe_complete: false } }),
+    2, 'CaDiCaL', 10);
+  assert.equal(out.bad, false);
+  assert.ok(!out.text.includes('NOT forced'), out.text);
+  assert.match(out.text, /not every cell was tested/);
+});
+
+test('satSummaryText flags a genuinely free cell once probing finished', () => {
+  const out = satSummaryText(
+    satResp({ metrics: { backend: 'Cadical153', conflicts: 7, decisions: 20,
+                         cells_forced_by_probing: 3, probe_complete: true } }),
+    2, 'CaDiCaL', 10);
+  assert.equal(out.bad, true);
+  assert.match(out.text, /1 cells are NOT forced/);
+});
+
+test('satSummaryText says an overrun that still finished is complete', () => {
+  const out = satSummaryText(satResp({ timed_out: true }), 2, 'CaDiCaL', 10);
+  assert.equal(out.bad, false);
+  assert.match(out.text, /ran past the 10s limit/);
+  assert.match(out.text, /this result is complete/);
+});
+
+test('satSummaryText reports a clean solve plainly', () => {
+  const out = satSummaryText(satResp(), 2, 'CaDiCaL', 10);
+  assert.equal(out.bad, false);
+  assert.match(out.text, /^Solved by CaDiCaL\. 4 of 4 cells/);
+  assert.ok(!out.text.includes('⚠'), out.text);
 });

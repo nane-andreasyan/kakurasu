@@ -40,7 +40,8 @@ TOGGLES = ("forward_check", "propagate", "white_first", "fewest_first")
 FIELDS = [
     "run_id", "timeout_s", "solver", "size", "instance", "seed_used", "difficulty",
     *TOGGLES, "duplicate_of",
-    "solved", "timed_out", "probe_complete", "skipped", "repeats", "runtime_ms",
+    "solved", "solved_in_budget", "timed_out", "probe_complete", "skipped",
+    "repeats", "runtime_ms", "to_solution_ms",
     "nodes", "backtracks", "cells_forced", "patterns_pruned", "presearch_ms",
     "setup_ms", "solved_by_propagation_alone",
     "conflicts", "decisions", "propagations", "n_vars", "n_clauses",
@@ -98,6 +99,8 @@ def _row(solver, opts, puzzle, idx, timeout, repeats, run_id) -> dict:
     runs = [_run_once(solver, opts, puzzle, timeout) for _ in range(repeats)]
     chosen = sorted(runs, key=lambda r: r["m"]["runtime_ms"])[(len(runs) - 1) // 2]
     m = chosen["m"]
+    to_sol = (m["to_solution_ms"] if "to_solution_ms" in m
+              else (m["runtime_ms"] if chosen["solved"] else None))
     row = {f: "" for f in FIELDS}
     row.update(
         run_id=run_id, timeout_s=timeout, solver=solver, size=puzzle.n, instance=idx, seed_used=puzzle.seed_used,
@@ -106,6 +109,17 @@ def _row(solver, opts, puzzle, idx, timeout, repeats, run_id) -> dict:
         # Backtracking has no probing phase, so it is vacuously complete.
         probe_complete=m.get("probe_complete", True),
         runtime_ms=round(m["runtime_ms"], 4),
+        # Time with an answer in hand. Backtracking returns the moment it has
+        # one, so its whole runtime is that time; SAT then probes for
+        # uniqueness, which backtracking never does, so its probing is
+        # excluded here exactly as it is in the app's metrics table.
+        to_solution_ms=round(to_sol, 4) if to_sol is not None else "",
+        # The only honest answer to "did it answer inside the budget". Neither
+        # flag can say: `timed_out` is true for an overrun that still produced
+        # a grid, and `probe_complete` goes false either way, because a solve
+        # that overran makes the first probe abort immediately.
+        solved_in_budget=bool(chosen["solved"] and to_sol is not None
+                              and to_sol <= timeout * 1000.0),
     )
     if opts:
         row.update(opts, duplicate_of=duplicate_of(opts))

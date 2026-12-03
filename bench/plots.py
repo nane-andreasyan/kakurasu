@@ -58,6 +58,20 @@ def read(raw) -> list[dict]:
             # Absent in CSVs written before the column existed; those rows
             # predate the split and are treated as having probed fully.
             r["probe_complete"] = r.get("probe_complete", "True") != "False"
+            # Time with an answer in hand: SAT's excludes its uniqueness
+            # probing, backtracking's is its whole runtime. Older CSVs have
+            # neither column; fall back to the runtime of a solved run, which
+            # is exact for backtracking and overstates SAT by its probing.
+            raw_ts = r.get("to_solution_ms", "")
+            r["to_solution_ms"] = (float(raw_ts) if raw_ts not in ("", None)
+                                   else (r["runtime_ms"] if r["solved"] else None))
+            if "solved_in_budget" in r and r["solved_in_budget"] != "":
+                r["solved_in_budget"] = r["solved_in_budget"] == "True"
+            else:
+                ts = r["to_solution_ms"]
+                r["solved_in_budget"] = bool(
+                    r["solved"] and ts is not None
+                    and ts <= float(r["timeout_s"]) * 1000.0)
             rows.append(r)
     check(rows, raw)
     return rows
@@ -108,12 +122,19 @@ def runtime_plot(rows, timeout_s, path):
             continue
         xs, ys, to = [], [], []
         for n, rs in sel.items():
-            # timed-out runs count at the timeout (censored), not at their overshoot
-            vals = [timeout_s * 1000 if r["timed_out"] and solver == "backtracking"
-                    else r["runtime_ms"] for r in rs]
+            # Time to an answer, so the chart measures the same work for both
+            # series: SAT's uniqueness probing is excluded here exactly as it
+            # is in the app's metrics table, which plotted runtime_ms and so
+            # disagreed with the live comparison by up to 90% at the top end.
+            # A run with no answer is censored at the timeout rather than
+            # plotted at whatever it had spent when it gave up.
+            vals = [timeout_s * 1000 if r["to_solution_ms"] is None
+                    else r["to_solution_ms"] for r in rs]
             xs.append(n)
             ys.append(max(statistics.median(vals), 1e-3))
-            to.append(sum(r["timed_out"] for r in rs))
+            # Mark where the budget failed to buy an answer, which is the
+            # same question the solve-rate chart plots.
+            to.append(sum(not r["solved_in_budget"] for r in rs))
         ax.plot(xs, ys, "-o", color=color, label=label, ms=4)
         hit = [(x, y) for x, y, t in zip(xs, ys, to) if t]
         if hit:
@@ -123,8 +144,9 @@ def runtime_plot(rows, timeout_s, path):
     _int_x(ax, rows)
     ax.set_yscale("log")
     ax.set_xlabel("grid size n")
-    ax.set_ylabel("median runtime (ms, log)")
-    ax.set_title("Runtime vs size  (x = at least one instance timed out)")
+    ax.set_ylabel("median time to a solution (ms, log)")
+    ax.set_title("Time to a solution vs size  (SAT probing excluded; "
+             "x = at least one instance missed the budget)")
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3, which="both")
     fig.tight_layout()
@@ -139,15 +161,13 @@ def solve_rate_plot(rows, path):
         if not sel:
             continue
         xs = list(sel)
-        # A run counts as solved if it produced a grid that satisfies the
-        # clues. `solved` already requires that (bench.py validates the grid),
-        # so `and not timed_out` was not a second safeguard — it discarded a
-        # different outcome. SAT finds its grid and then spends up to 90% of
-        # its runtime probing for uniqueness; a run whose probing hit the
-        # limit has the answer in hand and was being scored a failure, against
-        # a backtracking series that has no probing phase to be cut short.
-        # `probe_complete` in the CSV is where that distinction lives now.
-        ys = [100 * sum(bool(r["solved"]) for r in rs) / len(rs)
+        # "Produced a valid grid, and did it inside the budget." Both halves
+        # are needed and neither flag carries both. `solved and not timed_out`
+        # discarded SAT runs whose *probing* was cut short though the grid was
+        # in hand; plain `solved` then admitted the opposite error, counting a
+        # solve that ran to 89 ms against a 50 ms budget, because the solve is
+        # uninterruptible and finishes whatever the clock says.
+        ys = [100 * sum(bool(r["solved_in_budget"]) for r in rs) / len(rs)
               for rs in sel.values()]
         ax.plot(xs, ys, "-o", color=color, label=label, ms=4)
     _int_x(ax, rows)

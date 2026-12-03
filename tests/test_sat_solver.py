@@ -75,7 +75,8 @@ def test_trace_has_one_encode_event_per_clue_plus_probes():
 def test_metrics_keys_present_on_every_path():
     keys = {"encode_ms", "solve_ms", "probe_ms", "runtime_ms", "conflicts",
             "decisions", "propagations", "n_vars", "n_clauses",
-            "cells_forced_by_probing", "backend", "probe_complete"}
+            "cells_forced_by_probing", "backend", "probe_complete",
+            "to_solution_ms"}
     unsat = solve(Board(n=4, rows=(11, 0, 0, 0), cols=(0, 0, 0, 0)),
                   TraceRecorder(enabled=False))
     b = compute_clues(G4)
@@ -163,3 +164,60 @@ def test_probe_off_still_reports_a_blown_budget():
     assert r.timed_out
     assert r.metrics["probe_ms"] == 0.0
     assert r.metrics["probe_complete"] is True, "nothing was cut short"
+
+
+def test_to_solution_ms_is_stamped_before_probing():
+    """The only field that answers "did it answer inside its budget".
+
+    `timed_out` is true for an overrun that still produced a grid, and
+    `probe_complete` cannot tell a solve that overran from probing that was
+    cut short: an overrun solve makes the very first probe abort, clearing
+    the flag for a reason that has nothing to do with probing.
+    """
+    p = corpus.load_all()[12][0]
+    b = Board(p.n, p.rows, p.cols)
+    full = solve(b, TraceRecorder(enabled=False), probe=True, timeout_s=30)
+    assert full.metrics["to_solution_ms"] < full.metrics["runtime_ms"], (
+        "probing happens after the grid is in hand, so it must not be counted")
+
+    # A budget too small for the uninterruptible solve: the grid arrives, but
+    # late. Both flags report a timeout; only this field says it missed.
+    tight = solve(b, TraceRecorder(enabled=False), probe=True, timeout_s=0.05)
+    assert tight.solution is not None
+    assert tight.timed_out
+    assert tight.metrics["to_solution_ms"] > 50.0, "it overran and says so"
+
+
+def test_no_grid_means_no_time_to_solution():
+    b = compute_clues(G4)
+    r = solve(b, TraceRecorder(enabled=False), probe=True, timeout_s=0.0)
+    assert r.solution is None
+    assert r.metrics["to_solution_ms"] is None
+
+
+def test_an_expired_budget_is_always_reported_however_probing_ended():
+    """The loop tests the deadline before each probe, so an overrun caused by
+    the LAST probe had no next iteration to notice it, and the run reported a
+    clean finish. One test on the way out closes that.
+
+    Pinned as an invariant over a sweep rather than by hitting the final probe
+    exactly: that window is a fraction of a millisecond wide and which probe
+    the deadline lands on varies run to run. The invariant is the thing that
+    must hold everywhere - if the work outlasted the budget, say so.
+    """
+    p = corpus.load_all()[12][0]
+    b = Board(p.n, p.rows, p.cols)
+    full = solve(b, TraceRecorder(enabled=False), probe=True, timeout_s=30).metrics
+    span = full["to_solution_ms"] + full["probe_ms"]
+    for frac in (0.5, 0.8, 0.9, 0.95, 0.99, 1.0, 1.02, 1.1):
+        budget_ms = full["to_solution_ms"] + full["probe_ms"] * frac
+        r = solve(b, TraceRecorder(enabled=False), probe=True,
+                  timeout_s=budget_ms / 1000.0)
+        elapsed = r.metrics["to_solution_ms"] + r.metrics["probe_ms"]
+        # 0.5 ms of slack: the clock is read between probes, not continuously.
+        if elapsed > budget_ms + 0.5:
+            assert r.timed_out, (
+                f"ran {elapsed:.1f} ms on a {budget_ms:.1f} ms budget "
+                f"(probe_complete={r.metrics['probe_complete']}) "
+                "but reported a clean finish")
+    assert span > 0
