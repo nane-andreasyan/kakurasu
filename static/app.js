@@ -580,24 +580,52 @@ function initSolver() {
   const backendName = (b) =>
     `${BACKEND_NAMES[b] || b}, an off-the-shelf SAT solver we hand the formula to`;
 
-  const ms = (x) => (x == null ? '—' : `${Number(x).toFixed(1)} ms`);
+  // One decimal is enough at 13x13, but the Runtime row now breaks a run into
+  // phases, and on a small puzzle every phase is under a millisecond — four
+  // numbers all reading "0.0 ms" say nothing. Keep two significant figures.
+  const ms = (x) => {
+    const v = num(x);
+    if (!Number.isFinite(v)) return '—';
+    const places = v === 0 ? 1 : Math.abs(v) < 0.1 ? 3 : Math.abs(v) < 1 ? 2 : 1;
+    return `${v.toFixed(places)} ms`;
+  };
   // Em dash rather than "NaN%" when either side is missing or the denominator
   // is zero — see fmt() in playback.js for how a missing key gets here.
   const pct = (a, b) => (Number.isFinite(num(a)) && Number.isFinite(num(b)) && num(b)
     ? `${((100 * num(a)) / num(b)).toFixed(1)}%`
     : '—');
+  // Search time is what is left of the run once the two phases that precede
+  // the first guess are taken out. The server times those two directly rather
+  // than the search, because they are the ones with a clean start and end.
+  const beforeSearchMs = (bt) => num(bt.setup_ms) + num(bt.presearch_ms);
+  const searchMs = (bt) => {
+    const rest = num(bt.runtime_ms) - beforeSearchMs(bt);
+    // Three separately-taken timings, so rounding can leave the parts a hair
+    // over the whole. Never print a negative duration.
+    return Number.isFinite(rest) ? Math.max(0, rest) : NaN;
+  };
 
   function fillMetrics(bt, sat) {
     // Row names are fixed by spec section 9; the gloss under each one is what
     // makes them readable by someone who has not read the spec.
     const rows = [
-      ['Runtime', 'How long each approach took.',
-        `${ms(bt.runtime_ms)} searching`,
+      ['Runtime', 'How long each approach took, broken into its phases.',
+        // Was "N ms searching" for the whole of runtime_ms. That covered
+        // building the domains and propagating too — and on a puzzle
+        // propagation settles outright, it labelled a run with zero nodes
+        // "searching". Broken out the same way as SAT's row, so the two read
+        // like for like.
+        `${ms(bt.setup_ms)} listing each line’s shadings `
+        + `+ ${ms(bt.presearch_ms)} narrowing them `
+        + `+ ${ms(searchMs(bt))} searching = ${ms(bt.runtime_ms)}`,
         `${ms(sat.encode_ms)} writing the puzzle out as logic `
         + `+ ${ms(sat.solve_ms)} solving it `
         + `+ ${ms(sat.probe_ms)} checking each cell = ${ms(sat.runtime_ms)}`],
-      ['Conflicts', 'How often a choice turned out to be wrong. Same question '
-        + 'of both, as a share of the choices each one made.',
+      ['Conflicts', 'How often each ran into a dead end, against the number of '
+        + 'choices it made. Backtracking’s share is literal: that many of its '
+        + 'own guesses broke a clue. SAT’s is a rate between two counters — a '
+        + 'conflict there can follow a whole chain of decisions, so it does '
+        + 'not name which ones were wrong.',
         shareLine(bt.conflicts, bt.nodes_explored, {
           singular: 'guess broke a clue outright',
           plural: 'guesses broke a clue outright',
@@ -608,14 +636,20 @@ function initSolver() {
         shareLine(sat.conflicts, sat.decisions, {
           singular: 'contradiction reached',
           plural: 'contradictions reached',
-          tail: 'of every decision it made. Each one becomes a new rule that '
-            + 'stops it happening again',
+          tail: 'as many as the decisions it made — a rate, not a verdict on '
+            + 'any one decision. Each conflict becomes a new rule that stops '
+            + 'it happening again',
           none: 'It never had to decide, so it never hit a contradiction — the '
             + 'rules alone forced every cell',
         })],
-      ['Work before search', 'How much of its own time each spent reasoning '
-        + 'before the first guess.',
-        `${pct(bt.presearch_ms, bt.runtime_ms)} of its time narrowing the lines`,
+      ['Work before search', 'How much of its own time each spent getting '
+        + 'ready before the first guess.',
+        // Both phases, not just propagation: listing the shadings is work
+        // before the search too, and it is the larger of the two. Counting
+        // only presearch_ms understated this side against SAT's encode_ms,
+        // which does include building the formula.
+        `${pct(beforeSearchMs(bt), bt.runtime_ms)} of its time listing and `
+        + 'narrowing the lines',
         `${pct(sat.encode_ms, sat.runtime_ms)} of its time writing the puzzle out as logic`],
       ['Propagations', 'The units differ. Backtracking counts cells and SAT counts true/false assignments.',
         `${fmt(bt.cells_forced_by_propagation)} cells settled by narrowing alone`,
@@ -665,6 +699,19 @@ function initSolver() {
   function satSummary(panel, resp, n) {
     const m = resp.metrics;
     const free = n * n - m.cells_forced_by_probing;
+    // "Solved by ..." used to open every summary, including the one for clues
+    // the solver had just proved contradictory. btSummary has always had this
+    // branch; this side did not. Only reachable with hand-made clues, since
+    // the corpus and the generator both only ever produce solvable boards.
+    if (!resp.solution && !resp.timed_out && !resp.invalid) {
+      panel.summaryEl.textContent =
+        `${backendName(m.backend)} proved these clues contradictory: no `
+        + 'arrangement of shaded cells satisfies all of them at once, so this '
+        + 'puzzle has no solution. Reaching that took '
+        + `${fmt(m.conflicts)} dead ends and ${fmt(m.decisions)} guesses.`;
+      panel.summaryEl.classList.remove('bad');
+      return;
+    }
     let text = `Solved by ${backendName(m.backend)}. ${fmt(m.cells_forced_by_probing)} of `
       + `${fmt(n * n)} cells are pinned down by the logic alone. Along the way it hit `
       + `${fmt(m.conflicts)} dead ends and made ${fmt(m.decisions)} guesses.`;
@@ -682,8 +729,15 @@ function initSolver() {
     } else if (bad) {
       text += ` ⚠ ${fmt(free)} cells are NOT forced, so this puzzle has more than one `
         + 'solution. That is a generator defect, not a display quirk.';
-    } else if (resp.timed_out) {
+    } else if (resp.timed_out && m.probe_complete === false) {
       text += ` Probing hit the ${SOLVE_TIMEOUT_S}s limit, so not every cell was tested.`;
+    } else if (resp.timed_out) {
+      // The budget expired, but probing finished: the grid and the uniqueness
+      // check are both complete. Saying "not every cell was tested" here
+      // would be false. The solve itself cannot be interrupted, so overrunning
+      // and still finishing is a normal outcome, not a failure.
+      text += ` It ran past the ${SOLVE_TIMEOUT_S}s limit — the solve cannot be `
+        + 'interrupted once started — but finished, so this result is complete.';
     }
     panel.summaryEl.textContent = text;
     panel.summaryEl.classList.toggle('bad', bad);
