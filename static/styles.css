@@ -354,3 +354,115 @@ select, .btn {
 .rules-grid { margin: 10px 0; }
 /* Per-panel Step sits with that panel's own scrubber. */
 .btn-small { padding: .18rem .5rem; font-size: .78rem; }
+
+/* Enhanced UI styling */
+
+body {
+    background: #eef2f7;
+}
+
+button {
+    border-radius: 8px;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+    filter: brightness(0.95);
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
+}
+
+button:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+select {
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible {
+    outline: 3px solid #5795d6;
+    outline-offset: 2px;
+}
+/* Puzzle board usability improvements */
+
+.board .cell {
+    border-radius: 6px;
+    transition: background-color 0.15s,
+                border-color 0.15s,
+                box-shadow 0.15s;
+}
+
+.board .cell:not(.on):hover:not(:disabled) {
+    background-color: #dce9f7;
+    border-color: #34699a;
+}
+
+.board .cell.on:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 2px #f4c542;
+}
+
+.board .cell:focus-visible {
+    outline: 3px solid #eab308;
+    outline-offset: 2px;
+}
+
+.board .clue.exceeded {
+    background-color: #fee2e2;
+    border-color: #dc2626;
+    color: #b91c1c;
+}
+
+.board .clue.exceeded .clue-mark {
+    color: #dc2626;
+    font-weight: bold;
+}
+
+.puzzle-progress {
+    max-width: 320px;
+    margin-top: 16px;
+    padding: 12px;
+    background-color: #f1f5f9;
+    border: 1px solid #dbe3ec;
+    border-radius: 8px;
+}
+
+.progress-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: #153553;
+    margin-bottom: 8px;
+}
+
+.progress-track {
+    display: block;
+    width: 100%;
+    height: 10px;
+    border: none;
+    border-radius: 8px;
+    overflow: hidden;
+    appearance: none;
+}
+
+.progress-track::-webkit-progress-bar {
+    background-color: #dbe3ec;
+    border-radius: 8px;
+}
+
+.progress-track::-webkit-progress-value {
+    background-color: #214e78;
+    border-radius: 8px;
+    transition: width 0.25s ease;
+}
+
+.puzzle-progress.complete .progress-text {
+    color: #15803d;
+}
+
+.puzzle-progress.complete
+.progress-track::-webkit-progress-value {
+    background-color: #16a34a;
+}
