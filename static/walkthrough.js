@@ -38,32 +38,32 @@ function rowOneColumn(column, value) {
 
 function backtrackingSteps(events) {
   return stops(events, [
-    { kind: 'domains_ready', title: 'Start with precomputed pattern sets',
-      copy: 'Before the first guess, the app builds or reuses a pattern set for each row and column. A set lists every way to shade that line and meet its clue. For row 1, the target is 5. With position 4 shaded, only position 1 can fill the gap. With position 4 empty, only 2 + 3 reaches 5.',
-      detail: 'All backtracking configurations start with the same sets. Forward checking removes incompatible patterns after each guess. With it off, the solver checks the pattern when the line is complete.',
+    { kind: 'domains_ready', title: 'Every line gets a list of possible shadings',
+      copy: 'The solver treats each row and each column as one unknown, and the list of shadings that match its clue is what it has to choose from. Row 1 needs 5, and only two shadings reach it: 1 + 4, or 2 + 3. Because everything on the list already satisfies the clue, the solver never adds the clue up again \u2014 it only has to pick one shading per line that agrees with all the others.',
+      detail: 'Every backtracking configuration starts from these same lists. Forward checking strikes shadings out as each cell is decided; with it off, the solver waits until a line is full and then checks whether the finished shading is on the list.',
       row: 0, patterns: [true, true] },
-    { kind: 'assign', matches: rowOneColumn(1, 1), title: 'Try shading the first cell',
-      copy: 'This run visits cells row by row and tries shaded first. It starts with row 1, column 1. At this point both row patterns are still on the list, waiting to be checked against the guess.',
+    { kind: 'assign', matches: rowOneColumn(1, 1), title: 'Guess one cell, not one shading',
+      copy: 'A line can have hundreds of shadings; a cell has two values. So the solver branches on cells \u2014 here it walks the grid row by row and tries shaded first, starting at row 1, column 1.',
       row: 0, patterns: [true, true] },
-    { kind: 'prune', matches: rowOneColumn(1, 1), title: 'Forward checking removes a pattern',
-      copy: 'Forward checking filters the patterns for row 1 and column 1. In row 1, the pattern 2 + 3 leaves column 1 empty, so it is ruled out. The pattern 1 + 4 survives.',
+    { kind: 'prune', matches: rowOneColumn(1, 1), title: 'One guess narrows two lists',
+      copy: 'Every cell sits in one row and one column, so deciding it filters both lists at once. In row 1, the shading 2 + 3 needs column 1 empty, which the guess has just contradicted, so it is struck out. Only 1 + 4 survives.',
       row: 0, patterns: [true, 'Needs column 1 empty'], evidenceColumn: 1 },
-    { kind: 'assign', matches: rowOneColumn(2, 1), title: 'Try shading column 2',
-      copy: 'The only surviving row pattern leaves column 2 empty. Propagation would use that agreement to assign the cell. With propagation off, the solver still makes a guess and tries shaded first.',
+    { kind: 'assign', matches: rowOneColumn(2, 1), title: 'Guess again, without reading the list',
+      copy: 'Row 1 has one shading left and it needs column 2 empty \u2014 so that cell is already settled, for anyone who looks. Looking is what propagation does, and this run has it switched off. The solver simply takes the next cell and tries shaded first.',
       row: 0, patterns: [true, 'Needs column 1 empty'], evidenceColumn: 2 },
-    { kind: 'conflict', matches: rowOneColumn(2, 1), title: 'Why column 2 causes a backtrack',
-      copy: 'Shading column 1 already ruled out 2 + 3. Shading column 2 now rules out 1 + 4, because that pattern leaves column 2 empty. Forward checking detects the contradiction as soon as the list is empty.',
-      detail: 'The two shaded cells already add up to 3. Reaching 5 would require another 2, but the remaining cells have weights 3 and 4.',
+    { kind: 'conflict', matches: rowOneColumn(2, 1), title: 'Row 1 runs out of shadings',
+      copy: 'Shading column 1 ruled out 2 + 3. Shading column 2 now rules out 1 + 4, which needs column 2 empty. Row 1 has nothing left \u2014 and a line with an empty list can never be completed, so this board is dead.',
+      detail: 'By hand: the two shaded cells already add up to 3, and reaching 5 would need another 2. The cells still free in this row are worth 3 and 4.',
       row: 0, patterns: ['Needs column 2 empty', 'Needs column 1 empty'], evidenceColumn: 2 },
     { kind: 'backtrack', matches: rowOneColumn(2, 1), title: 'Undo the last guess',
-      copy: 'Column 2 was the most recent guess, so the solver makes it undecided again. This restores 1 + 4 as a possibility. Column 1 stays shaded for now.',
+      copy: 'Column 2 was the most recent guess, so it goes back to undecided and the shadings it ruled out come back. Column 1 stays shaded \u2014 nothing has disproved it yet.',
       row: 0, patterns: [true, 'Needs column 1 empty'], evidenceColumn: 2 },
     { kind: 'assign', matches: rowOneColumn(2, 0), title: 'Try the other value',
-      copy: 'Leaving column 2 empty keeps 1 + 4 possible. The solver can continue to column 3.',
+      copy: 'A cell has only two values, so there is one left to try. Leaving column 2 empty keeps 1 + 4 alive, and the solver moves on to column 3.',
       row: 0, patterns: [true, 'Needs column 1 empty'], evidenceColumn: 2 },
     { kind: 'solved', title: 'Reach a solution',
-      copy: 'The search repeats this cycle across the grid. Row 1 ends up with 1 + 4 shaded, so it reaches 5. The finished grid also satisfies every crossing clue.',
-      detail: 'Forward checking catches a contradiction as soon as a row or column runs out of patterns.' },
+      copy: 'The rest of the grid is this same loop: guess a cell, strike out the shadings that disagree, undo the guess when a line is left with none. This run takes 24 guesses and undoes 8 of them. Row 1 ends on 1 + 4, and every crossing clue is satisfied too.',
+      detail: 'Propagation would skip almost all of it. On this puzzle it settles all sixteen cells before the first guess is ever made.' },
   ]);
 }
 
@@ -79,7 +79,7 @@ function satSteps(events, solution) {
         ],
       } },
     { kind: 'encode_done', title: 'Put all eight clues together',
-      copy: 'The app converts each clue’s equation into rules called clauses. A cell shared by a row and a column uses the same variable in both, so the solver must find one assignment that satisfies all eight clues at once.',
+      copy: 'A SAT solver cannot add numbers, so each equation is rewritten as a pile of plain either/or rules called clauses, with extra bookkeeping variables standing in for the running total. A cell shared by a row and a column uses the same variable in both, so one assignment has to satisfy all eight clues at once.',
       variables: true, formula: {
         title: 'Two clues share x₁',
         rows: [
@@ -100,7 +100,7 @@ function satSteps(events, solution) {
         ['Row 3 needs 3', 'A shaded cell in column 4 contributes 4 to this row. That already exceeds its target of 3.'],
       ] }, model: solution },
     { kind: 'done', title: 'Check the whole grid',
-      copy: 'The app checks each remaining cell the same way. The corner marks show cells whose values are forced by the formula.' },
+      copy: 'The app asks the same question about every other cell, and all sixteen come back forced \u2014 the corner marks show it. That is the same as saying the puzzle has exactly one solution: if any cell could go either way, a second grid would exist.' },
   ]);
 }
 
