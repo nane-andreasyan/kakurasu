@@ -12,7 +12,7 @@ import { initRules } from './rules.js';
 import {
   initialState, applyEvent, stateAt, buildCheckpoints,
   traceBanner, gapBefore, panelStatus, panelStatusText, fmt, num, shareLine,
-  satSummaryText,
+  satSummaryText, durationText, phaseLine,
 } from './playback.js';
 
 /* ---------- tabs ---------- */
@@ -304,12 +304,16 @@ function initSolver() {
     }
   }
 
+  const NO_RUN_YET = 'Press Run to solve this puzzle both ways and fill this table.';
+  const MID_RUN = 'Totals appear once both runs reach their last step. '
+    + 'Choose Skip to end to see them now.';
+
   /** Drop the last run: boards, summaries, metrics table and the shared clock. */
   function clearRun() {
     pending = null;          // before setTick, or it would reveal a dead run
     metricsShown = false;
     for (const panel of Object.values(panels)) { resetPanel(panel, puzzle); panel.shown = false; }
-    metricsBody.textContent = '';
+    holdMetrics(NO_RUN_YET);
     maxTotal = 0;            // or the clock would keep the last run's length
     setTick(0);
   }
@@ -467,28 +471,36 @@ function initSolver() {
     const done = Object.values(panels).every((p) => p.shown);
     if (done !== metricsShown) {
       metricsShown = done;
-      if (done) fillMetrics(pending.bt.metrics, pending.sat.metrics);
-      else holdMetrics();
+      if (done) fillMetrics(pending.bt.metrics, pending.sat.metrics, pending.n);
+      else holdMetrics(MID_RUN);
     }
   }
 
-  /** The metrics table before the animation has finished. */
-  function holdMetrics() {
+  /**
+   * One full-width row in place of the table's three.
+   *
+   * The table is never left with an empty body. A <tbody> with no rows under
+   * three headings reads as a page that failed to load, and that is what the
+   * table showed before the first run of a session and after any change that
+   * discards a run.
+   */
+  function holdMetrics(text) {
     metricsBody.textContent = '';
     const tr = document.createElement('tr');
     const td = document.createElement('td');
     td.colSpan = 3;
     td.className = 'held';
-    td.textContent = 'Results appear when both runs finish. Choose Skip to end to see them now.';
+    td.textContent = text;
     tr.append(td);
     metricsBody.append(tr);
   }
+
 
   /** Put every panel and the table back into the "not finished yet" state. */
   function holdResults() {
     metricsShown = false;
     for (const panel of Object.values(panels)) panel.shown = false;
-    holdMetrics();
+    holdMetrics(MID_RUN);
     for (const panel of Object.values(panels)) {
       panel.summaryEl.textContent = 'Totals appear once this run reaches its last step.';
       panel.summaryEl.classList.remove('bad');
@@ -581,15 +593,6 @@ function initSolver() {
   const backendName = (b) =>
     `${BACKEND_NAMES[b] || b}, an off-the-shelf SAT solver we hand the formula to`;
 
-  // One decimal is enough at 13x13, but the Runtime row now breaks a run into
-  // phases, and on a small puzzle every phase is under a millisecond — four
-  // numbers all reading "0.0 ms" say nothing. Keep two significant figures.
-  const ms = (x) => {
-    const v = num(x);
-    if (!Number.isFinite(v)) return '—';
-    const places = v === 0 ? 1 : Math.abs(v) < 0.1 ? 3 : Math.abs(v) < 1 ? 2 : 1;
-    return `${v.toFixed(places)} ms`;
-  };
   const minusPhase = (total, part) => {
     const rest = num(total) - num(part);
     // Separately-taken timings, so rounding can leave a part a hair over the
@@ -623,7 +626,7 @@ function initSolver() {
   const satHandoffMs = (sat) => minusPhase(satToSolutionMs(sat),
     num(sat.encode_ms) + num(sat.solve_ms));
 
-  function fillMetrics(bt, sat) {
+  function fillMetrics(bt, sat, n) {
     // Row names are fixed by spec section 9; the gloss under each one is what
     // makes them readable by someone who has not read the spec.
     const rows = [
@@ -636,13 +639,20 @@ function initSolver() {
         // building the domains and propagating too — and on a puzzle
         // propagation settles outright, it labelled a run with zero nodes
         // "searching".
-        `${ms(bt.setup_ms)} listing each line’s shadings `
-        + `+ ${ms(bt.presearch_ms)} narrowing them `
-        + `+ ${ms(searchMs(bt))} searching = ${ms(bt.runtime_ms)}`,
-        `${ms(sat.encode_ms)} writing the puzzle out as logic `
-        + `+ ${ms(satHandoffMs(sat))} loading it into ${BACKEND_NAMES[sat.backend] || sat.backend} `
-        + `+ ${ms(sat.solve_ms)} solving it = ${ms(satToSolutionMs(sat))}`
-        + `, then ${ms(sat.probe_ms)} more proving it unique (not counted)`],
+        phaseLine(bt.runtime_ms, [
+          [bt.setup_ms, 'listing each line’s shadings'],
+          [bt.presearch_ms, 'narrowing them'],
+          [searchMs(bt), 'searching'],
+        ]),
+        phaseLine(satToSolutionMs(sat), [
+          [sat.encode_ms, 'writing the puzzle out as logic'],
+          [satHandoffMs(sat), `loading it into ${BACKEND_NAMES[sat.backend] || sat.backend}`],
+          [sat.solve_ms, 'solving it'],
+        ], {
+          lead: 'to a solution',
+          tail: `. Then ${durationText(sat.probe_ms)} more proving it unique, `
+            + 'not counted here.',
+        })],
       ['Conflicts', 'How often each ran into a dead end, against the number of '
         + 'choices it made. Backtracking’s share is literal: that many of its '
         + 'own guesses broke a clue. SAT’s is a rate between two counters — a '
@@ -669,9 +679,21 @@ function initSolver() {
       // to a solution row's own numbers restated as a ratio, not a fourth
       // measurement. Three rows that each say something are worth more than
       // four where one is arithmetic on another.
-      ['Propagations', 'The units differ. Backtracking counts cells and SAT counts true/false assignments.',
-        `${fmt(bt.cells_forced_by_propagation)} cells settled by narrowing alone`,
-        `${fmt(sat.propagations)} values forced because only one option was left`],
+      // Expect this row to look lopsided, and expect to be asked why SAT's
+      // number beats the cell count on a 4x4. It is not counting cells. Each
+      // clue is compiled into a decision diagram whose every node gets its own
+      // variable, so a 4x4 formula holds 16 cell variables and ~71 bookkeeping
+      // ones; propagations count forced assignments across all of them, and a
+      // variable re-forced after a backtrack counts again.
+      ['Propagations', 'These do not share a unit, and the totals are not '
+        + 'comparable. Backtracking counts grid cells. SAT counts forced '
+        + 'assignments anywhere in its formula — mostly to the extra variables '
+        + 'that track each clue’s running sum, which outnumber the cells '
+        + 'several times over.',
+        `${fmt(bt.cells_forced_by_propagation)} of the ${fmt(n * n)} cells `
+        + 'settled by narrowing alone',
+        `${fmt(sat.propagations)} assignments forced across `
+        + `${fmt(sat.n_vars)} variables, of which ${fmt(n * n)} are cells`],
     ];
     metricsBody.textContent = '';
     for (const [name, gloss, a, b] of rows) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   initialState, applyEvent, applyAll, stateAt, buildCheckpoints,
   traceBanner, panelStatus, panelStatusText, gapBefore, fmt, num, shareLine,
-  satSummaryText,
+  satSummaryText, durationText, phaseLine,
 } from '../static/playback.js';
 
 /* ------------------------------------------------------------------ *
@@ -409,4 +409,49 @@ test('satSummaryText reports a clean solve plainly', () => {
   assert.equal(out.bad, false);
   assert.match(out.text, /^Solved by CaDiCaL\. 4 of 4 cells/);
   assert.ok(!out.text.includes('⚠'), out.text);
+});
+
+/* ------------------------------------------------------------------ *
+ * durationText / phaseLine — the Time to a solution row.              *
+ * ------------------------------------------------------------------ */
+
+test('durationText keeps sub-millisecond phases distinguishable', () => {
+  // The whole reason this is not toFixed(1): on a 5x5 every phase of a SAT
+  // run is under a millisecond, and three cells reading "0.0 ms" say nothing.
+  assert.equal(durationText(0.021), '0.021 ms');
+  assert.equal(durationText(0.9), '0.90 ms');
+  assert.equal(durationText(12.34), '12.3 ms');
+  assert.equal(durationText(0), '0.0 ms');
+});
+
+test('durationText dashes a missing duration instead of printing zero', () => {
+  // Number(null) is 0 in JavaScript, which would turn "not measured" into a
+  // confident "0.0 ms" — the failure num() exists to prevent.
+  assert.equal(durationText(null), '\u2014');
+  assert.equal(durationText(undefined), '\u2014');
+  assert.equal(durationText(''), '\u2014');
+});
+
+test('phaseLine leads with the total, then explains it', () => {
+  const out = phaseLine(2.4, [[0.7, 'listing shadings'], [0.2, 'narrowing them'], [1.5, 'searching']]);
+  assert.match(out, /^2.4 ms total/);
+  assert.equal(out,
+    '2.4 ms total \u2014 0.70 ms listing shadings, 0.20 ms narrowing them, 1.5 ms searching');
+});
+
+test('phaseLine takes its own lead wording and a trailing clause', () => {
+  const out = phaseLine(1.1, [[0.16, 'writing it out as logic']], {
+    lead: 'to a solution',
+    tail: '. Then 12.0 ms more proving it unique, not counted here.',
+  });
+  assert.match(out, /^1.1 ms to a solution \u2014 0.16 ms writing it out as logic\./);
+  assert.match(out, /not counted here\.$/);
+});
+
+test('phaseLine keeps a missing phase visible rather than dropping it', () => {
+  // Dropping it would silently change what the phases add up to, and the
+  // reader has no way to tell a phase that took no time from one never sent.
+  const out = phaseLine(2.4, [[0.7, 'listing shadings'], [null, 'narrowing them']]);
+  assert.match(out, /\u2014 narrowing them$/);
+  assert.match(out, /^2.4 ms total/);
 });

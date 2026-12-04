@@ -405,6 +405,39 @@ export function satSummaryText(resp, n, backend, limit) {
 }
 
 /**
+ * A duration, with enough significant figures to stay informative.
+ *
+ * One decimal place is right at 13x13, but the Time to a solution row breaks
+ * a run into phases, and on a small puzzle every phase is under a
+ * millisecond — four numbers all reading "0.0 ms" say nothing.
+ */
+export function durationText(x) {
+  const v = num(x);
+  if (!Number.isFinite(v)) return '\u2014';
+  const places = v === 0 ? 1 : Math.abs(v) < 0.1 ? 3 : Math.abs(v) < 1 ? 2 : 1;
+  return `${v.toFixed(places)} ms`;
+}
+
+/**
+ * "2.4 ms total \u2014 0.7 ms listing shadings, 0.2 ms narrowing them, 1.5 ms searching"
+ *
+ * The total LEADS. It is the only number being compared across the two
+ * columns, so a reader scanning the row should hit it first; the phases are
+ * the explanation of it, not the route to it. Written the other way round
+ * ("a + b + c = total") the comparable figure landed at the end of a long
+ * cell, different distances into each column.
+ *
+ * `parts` is [value, what-it-was-spent-on] pairs. A part whose value is
+ * missing still prints, as an em dash: dropping it would silently change what
+ * the phases add up to.
+ */
+export function phaseLine(total, parts, { lead = 'total', tail = '' } = {}) {
+  const body = parts.map(([v, what]) => `${durationText(v)} ${what}`).join(', ');
+  const head = `${durationText(total)} ${lead}`;
+  return body ? `${head} \u2014 ${body}${tail}` : `${head}${tail}`;
+}
+
+/**
  * A count and its share of a total, as one sentence:
  * "11 guesses broke a clue — 12.0% of every guess it tried".
  *
