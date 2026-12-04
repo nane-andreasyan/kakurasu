@@ -279,14 +279,7 @@ export function renderGrid(container, n, state, handlers) {
 
     const total = 2 * n;
 
-    const percentage = Math.round(
-      (completed / total) * 100
-    );
-
-    progressText.textContent =
-      completed === total
-        ? 'All targets satisfied! 100%'
-        : `${completed}/${total} targets satisfied (${percentage}%)`;
+    progressText.textContent = `${completed}/${total} targets satisfied`;
 
     progressTrack.value = completed;
 
