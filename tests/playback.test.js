@@ -455,3 +455,20 @@ test('phaseLine keeps a missing phase visible rather than dropping it', () => {
   assert.match(out, /\u2014 narrowing them$/);
   assert.match(out, /^2.4 ms total/);
 });
+
+test('satSummaryText reports what probing cost, where probing was animated', () => {
+  // The metrics table deliberately excludes this number, so if the panel does
+  // not carry it the time a viewer just watched elapse appears nowhere at all.
+  const out = satSummaryText(satResp({ metrics: { probe_ms: 4179.6 } }), 2, 'CaDiCaL', 10);
+  assert.equal(out.bad, false);
+  assert.match(out.text, /Testing all 4 cells that way cost 4179\.6 ms on top of the solve/);
+});
+
+test('satSummaryText stays silent about probing when there was none', () => {
+  // probe=false is a real call path (/api/puzzle/reveal), and "cost — " or
+  // "cost 0.0 ms" would both read as a defect rather than as "not applicable".
+  for (const probe_ms of [undefined, 0, null]) {
+    const out = satSummaryText(satResp({ metrics: { probe_ms } }), 2, 'CaDiCaL', 10);
+    assert.ok(!out.text.includes('Testing all'), `probe_ms=${probe_ms}: ${out.text}`);
+  }
+});

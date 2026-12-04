@@ -631,10 +631,11 @@ function initSolver() {
     // makes them readable by someone who has not read the spec.
     const rows = [
       ['Time to a solution', 'From the clues to a solved grid, counting each '
-        + 'approach’s own setup. SAT’s uniqueness check is listed after the '
-        + 'total and left out of it: backtracking stops at the first solution '
-        + 'it finds and never proves there is no second one, so counting that '
-        + 'work against SAT would not compare the same task.',
+        + 'approach’s own setup. SAT’s uniqueness probing is left out of this '
+        + 'row entirely: backtracking stops at the first solution it finds and '
+        + 'never proves there is no second one, so counting that work against '
+        + 'SAT would not compare the same task. What it cost is reported on the '
+        + 'SAT panel above, beside the probing you just watched.',
         // Was "N ms searching" for the whole of runtime_ms. That covered
         // building the domains and propagating too — and on a puzzle
         // propagation settles outright, it labelled a run with zero nodes
@@ -648,11 +649,7 @@ function initSolver() {
           [sat.encode_ms, 'writing the puzzle out as logic'],
           [satHandoffMs(sat), `loading it into ${BACKEND_NAMES[sat.backend] || sat.backend}`],
           [sat.solve_ms, 'solving it'],
-        ], {
-          lead: 'to a solution',
-          tail: `. Then ${durationText(sat.probe_ms)} more proving it unique, `
-            + 'not counted here.',
-        })],
+        ], { lead: 'to a solution' })],
       ['Conflicts', 'How often each ran into a dead end, against the number of '
         + 'choices it made. Backtracking’s share is literal: that many of its '
         + 'own guesses broke a clue. SAT’s is a rate between two counters — a '

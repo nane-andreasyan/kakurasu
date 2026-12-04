@@ -378,6 +378,15 @@ export function satSummaryText(resp, n, backend, limit) {
   let text = `Solved by ${backend}. ${fmt(m.cells_forced_by_probing)} of `
     + `${fmt(cells)} cells are pinned down by the logic alone. Along the way `
     + `it hit ${lead.replace(' and ', ' and made ')}.`;
+  // The probing cost belongs HERE, not in the metrics table. That table's one
+  // job is a like-for-like comparison, and backtracking does no equivalent
+  // work — but probing is most of what this panel just animated (81 of 102
+  // events on a 9x9), so a reader who watched it needs the number somewhere.
+  if (Number.isFinite(num(m.probe_ms)) && num(m.probe_ms) > 0) {
+    text += ` Testing all ${fmt(cells)} cells that way cost `
+      + `${durationText(m.probe_ms)} on top of the solve, which the metrics `
+      + 'table leaves out of the comparison.';
+  }
   if (num(m.conflicts) === 0 && num(m.decisions) === 0) {
     text += ' This one needed no guessing at all — that is this small puzzle '
       + 'being easy, not the approach being magic: a typical 6×6 takes 57 dead '
