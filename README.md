@@ -24,7 +24,7 @@ The server reloads itself when you edit the code. Set `PORT=8001` if 8000 is tak
 
 ```
 .venv/bin/pytest                  # 129 Python tests
-node --test tests/*.test.js       # 41 JavaScript tests
+node --test tests/*.test.js       # 46 JavaScript tests
 ```
 
 Use the glob form for Node. The bare `node --test tests/` form **fails on current Node** (it treats `tests/` as a module to run), which makes a healthy checkout look broken. The JavaScript tests need Node only; there is no `package.json` and no `npm install`.
