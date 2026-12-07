@@ -88,13 +88,19 @@
       </section>
 
       <details class="card heuristics">
-        <summary id="solver-heuristics-title">Backtracking heuristics</summary>
-        <fieldset class="toggles" aria-labelledby="solver-heuristics-title">
+        <summary id="solver-heuristics-title">Backtracking options</summary>
+        <div class="toggles">
           <p class="toggles-intro">
-            Four shortcuts the search can use. Each switches off independently, so you can
-            see what it is worth. Turn all four off and you get the plain brute-force
-            search that everything else is measured against.
+            Four shortcuts the search can use, in two groups. <strong>Inference</strong>
+            works out what has to be true without guessing; <strong>heuristics</strong>
+            choose where to guess when inference runs out. Each switches off
+            independently, so you can see what it is worth. Turn all four off and you get
+            the plain brute-force search that everything else is measured against.
           </p>
+          <fieldset class="toggle-group">
+            <legend class="toggle-group-title">Inference
+              <span class="toggle-group-sub">&mdash; narrowing the puzzle without guessing</span>
+            </legend>
           <label class="toggle">
             <input type="checkbox" id="solver-opt-forward_check" checked>
             <span class="toggle-name">Forward-check</span>
@@ -111,6 +117,12 @@
               is shaded — or agrees it is empty — fill that cell in and start again. On easy
               puzzles this finishes the whole grid without a single guess.</span>
           </label>
+          </fieldset>
+
+          <fieldset class="toggle-group">
+            <legend class="toggle-group-title">Heuristics
+              <span class="toggle-group-sub">&mdash; choosing the next guess</span>
+            </legend>
           <label class="toggle">
             <!-- Off by default: measured as a net loss at every size on this
                  corpus (see the heuristic note below). Kept as a toggle because
@@ -134,8 +146,10 @@
               to be filled, instead of just working top-to-bottom. The fewer the options,
               the sooner a wrong guess shows up and the less there is to undo.</span>
           </label>
+          </fieldset>
+
           <p class="hint" id="solver-toggle-note"></p>
-        </fieldset>
+        </div>
       </details>
 
       <section class="card" aria-labelledby="solver-playback-title">
