@@ -33,7 +33,7 @@ SERIES = [
     ("SAT", "sat", None),
     ("backtracking: all off", "backtracking", (False, False, False, False)),
     ("backtracking: forward-check only", "backtracking", (True, False, False, False)),
-    ("backtracking: forward-check + propagate", "backtracking", (True, True, False, False)),
+    ("backtracking: propagate only", "backtracking", (False, True, False, False)),
     ("backtracking: all on", "backtracking", (True, True, True, True)),
 ]
 STYLE = ["#222222", "#d95f02", "#7570b3", "#1b9e77", "#e7298a"]
@@ -145,8 +145,9 @@ def runtime_plot(rows, timeout_s, path):
     ax.set_yscale("log")
     ax.set_xlabel("grid size n")
     ax.set_ylabel("median time to a solution (ms, log)")
-    ax.set_title("Time to a solution vs size  (SAT probing excluded; "
-             "x = at least one instance missed the budget)")
+    ax.set_title("Time to a solution vs size\n"
+                 "(SAT probing excluded; x = at least one instance missed the budget)",
+                 fontsize=10)
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3, which="both")
     fig.tight_layout()
