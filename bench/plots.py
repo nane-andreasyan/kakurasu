@@ -33,7 +33,7 @@ SERIES = [
     ("SAT", "sat", None),
     ("backtracking: all off", "backtracking", (False, False, False, False)),
     ("backtracking: forward-check only", "backtracking", (True, False, False, False)),
-    ("backtracking: propagate only", "backtracking", (False, True, False, False)),
+    ("backtracking: propagate only", "backtracking", (True, True, False, False)),
     ("backtracking: all on", "backtracking", (True, True, True, True)),
 ]
 STYLE = ["#222222", "#d95f02", "#7570b3", "#1b9e77", "#e7298a"]
